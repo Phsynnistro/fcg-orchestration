@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 
 $orch = Resolve-Path (Join-Path $PSScriptRoot '..')
 $root = Resolve-Path (Join-Path $orch '..')
-$services = 'users-api', 'catalog-api', 'payments-api', 'notifications-api'
+$services = 'users-api', 'catalog-api', 'payments-api'  # notificações: ../fcg-notifications-function (ADR-0015)
 function Step($t) { Write-Host "`n▶ $t" -ForegroundColor Cyan }
 function Run { & $args[0] $args[1..($args.Length - 1)]; if ($LASTEXITCODE -ne 0) { throw "Falhou: $args" } }
 
@@ -27,7 +27,7 @@ Step 'kubectl apply -f .  (pasta k8s)'
 Push-Location (Join-Path $orch 'k8s'); try { Run kubectl apply -f . } finally { Pop-Location }
 
 Step 'Aguardando os rollouts'
-foreach ($dep in 'rabbitmq', 'jaeger', 'users-db', 'catalog-db', 'payments-db', 'users-api', 'catalog-api', 'payments-api', 'notifications-api') {
+foreach ($dep in 'rabbitmq', 'jaeger', 'users-db', 'catalog-db', 'payments-db', 'users-api', 'catalog-api', 'payments-api') {
     Run kubectl -n fcg rollout status "deployment/$dep" --timeout=300s
 }
 kubectl -n fcg get deploy,pods,svc,hpa

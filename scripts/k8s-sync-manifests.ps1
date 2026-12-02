@@ -2,7 +2,7 @@
 # Versão PowerShell do k8s-sync-manifests.sh: copia os manifestos dos serviços para k8s/ (repositório de ambiente).
 param([switch]$Check)
 $orch = Resolve-Path (Join-Path $PSScriptRoot '..'); $root = Resolve-Path (Join-Path $orch '..')
-$prefix = [ordered]@{ 'users-api' = '20'; 'catalog-api' = '30'; 'payments-api' = '40'; 'notifications-api' = '50' }
+$prefix = [ordered]@{ 'users-api' = '20'; 'catalog-api' = '30'; 'payments-api' = '40' }  # notificações: ADR-0015
 $expected = @{}
 foreach ($svc in $prefix.Keys) {
     Get-ChildItem (Join-Path $root "fcg-$svc/k8s") -Filter *.yaml | Where-Object Name -ne '00-namespace.yaml' |

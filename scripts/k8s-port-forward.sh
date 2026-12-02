@@ -9,7 +9,6 @@ echo "Port-forward ativo:"
 forward users-api 5001:80
 forward catalog-api 5002:80
 forward payments-api 5003:80
-forward notifications-api 5004:80
 forward rabbitmq 15672:15672
 forward jaeger 16686:16686
 echo "(Ctrl+C para encerrar)"

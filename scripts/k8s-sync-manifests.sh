@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Sincroniza os manifestos dos 4 microsserviços para fcg-orchestration/k8s/.
+#  Sincroniza os manifestos dos 3 microsserviços em container para fcg-orchestration/k8s/.
 #
 #  Fonte da verdade: a pasta /k8s de CADA repositório de serviço (requisito do desafio).
 #  Este repositório é o "repositório de ambiente" (padrão GitOps): reúne tudo o que roda no
@@ -13,10 +13,11 @@ set -euo pipefail
 ORCH="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$ORCH/.." && pwd)"
 CHECK="${1:-}"
-declare -A PREFIX=([users-api]=20 [catalog-api]=30 [payments-api]=40 [notifications-api]=50)
+declare -A PREFIX=([users-api]=20 [catalog-api]=30 [payments-api]=40)
+# Notificações não entram aqui: virou função serverless implantada por Terraform (ADR-0015).
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
-for svc in users-api catalog-api payments-api notifications-api; do
+for svc in users-api catalog-api payments-api; do
   src="$ROOT/fcg-$svc/k8s"
   [[ -d "$src" ]] || { echo "✖ $src não encontrado (clone os repositórios lado a lado)"; exit 1; }
   for f in "$src"/*.yaml; do

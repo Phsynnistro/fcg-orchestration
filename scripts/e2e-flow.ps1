@@ -91,7 +91,7 @@ $library = Invoke-Api GET "$CatalogUrl/api/library" -Token $token
 $items = if ($null -ne $library -and $library.PSObject.Properties.Name -contains 'items') { $library.items } else { $library }
 if ($items | Where-Object title -eq $expensive.title) { Fail 'O jogo recusado apareceu na biblioteca' }
 Ok "Pedido $($rejected.id) → Rejected; jogo ausente da biblioteca"
-Write-Host "  → Confira no log do NotificationsAPI: nenhum e-mail de confirmação para o pedido $($rejected.id)"
+Write-Host "  → Confira no log da função de notificações: nenhum e-mail de confirmação para o pedido $($rejected.id)"
 
 Title 'D) REGRAS E AUTORIZAÇÃO'
 Step 'Compra duplicada → 409'
@@ -105,4 +105,4 @@ Invoke-Api POST "$CatalogUrl/api/games" $game $adminToken -Expect 201 | Format-L
 
 Title 'CONCLUÍDO'
 Write-Host 'Trace da compra no Jaeger: http://localhost:16686 (Service catalog-api, Operation POST /api/orders)'
-Write-Host 'E-mails simulados: docker compose logs notifications-api   |   kubectl -n fcg logs -l app.kubernetes.io/name=notifications-api --tail=80'
+Write-Host 'E-mails simulados: docker compose logs notifications-function   |   kubectl -n fcg logs -l app.kubernetes.io/name=notifications-function --tail=80'
