@@ -10,8 +10,8 @@
 #    ./fcg-orchestration  ./fcg-users-api  ./fcg-catalog-api  ./fcg-payments-api  ./fcg-notifications-api
 #
 #  Portas no host: Users 5001 | Catalog 5002 | Payments 5003 | Notifications 5004
-#                  RabbitMQ UI 15672 | Jaeger UI 16686
-#  Bancos e OTLP expostos só em 127.0.0.1 (para depurar com dotnet run / DBeaver).
+#                  RabbitMQ UI 15672 | Jaeger UI 16686 | Prometheus 9090 | Grafana 3000
+#  Bancos, MongoDB, Redis e OTLP expostos só em 127.0.0.1 (para depurar com dotnet run / DBeaver / Compass).
 # =============================================================================
 name: fcg
 
@@ -24,6 +24,9 @@ volumes:
   users-db-data:
   catalog-db-data:
   payments-db-data:
+  catalog-mongo-data:
+  prometheus-data:
+  grafana-data:
 
 services:
   # ---------------------------------------------------------------- broker --
@@ -57,6 +60,38 @@ services:
       - "127.0.0.1:4317:4317"    # OTLP gRPC (para dotnet run local)
     restart: unless-stopped
 
+  # Fase 3 — métricas (Opção A): Prometheus raspa /metrics de Users e Catalog; Grafana desenha o dashboard.
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2d # ambiente de desenvolvimento: histórico curto basta
+      - --web.enable-lifecycle          # permite recarregar a config: curl -X POST localhost:9090/-/reload
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.compose.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-fcg_dev_pwd}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/fcg-apis.json
+    ports:
+      - "3000:3000"
+    volumes:
+      # Provisionamento como código: datasource e dashboard versionados no Git, nada configurado "na mão".
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
   # ------------------------------------------- um banco por microsserviço --
   users-db:
     image: postgres:17-alpine
@@ -87,6 +122,47 @@ services:
       - catalog-db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fcg_catalog -d fcg_catalog"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Fase 3 — persistência poliglota do catalog-api: MongoDB (avaliações) e Redis (cache distribuído).
+  catalog-mongo:
+    image: mongo:8.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${CATALOG_MONGO_ROOT_PASSWORD:-catalog_mongo_root_dev_pwd}
+      # Usuário de APLICAÇÃO (readWrite só em fcg_catalog), criado por mongo/catalog-mongo-init.js
+      MONGO_APP_DATABASE: fcg_catalog
+      MONGO_APP_USERNAME: fcg_catalog
+      MONGO_APP_PASSWORD: ${CATALOG_MONGO_PASSWORD:-catalog_mongo_dev_pwd}
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - catalog-mongo-data:/data/db
+      - ./mongo/catalog-mongo-init.js:/docker-entrypoint-initdb.d/10-catalog-app-user.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  catalog-redis:
+    image: redis:8.2-alpine
+    # Cache é descartável: sem persistência em disco (--save "" e sem AOF) e com teto de memória.
+    # allkeys-lru: cheio, o Redis descarta as chaves MENOS usadas em vez de recusar escritas.
+    command: >-
+      redis-server --requirepass "${CATALOG_REDIS_PASSWORD:-catalog_redis_dev_pwd}"
+      --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no
+    environment:
+      REDISCLI_AUTH: ${CATALOG_REDIS_PASSWORD:-catalog_redis_dev_pwd} # o healthcheck autentica sem expor a senha no comando
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -155,12 +231,23 @@ services:
       Messaging__Queues__PaymentProcessed: catalog.payment-processed
       Seed__SampleGames: "true"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      # Fase 3 — MongoDB (avaliações) e Redis (cache). A API tolera os dois fora do ar (degrada, não cai).
+      ConnectionStrings__Mongo: "mongodb://fcg_catalog:${CATALOG_MONGO_PASSWORD:-catalog_mongo_dev_pwd}@catalog-mongo:27017/fcg_catalog"
+      ConnectionStrings__Redis: "catalog-redis:6379,password=${CATALOG_REDIS_PASSWORD:-catalog_redis_dev_pwd}"
+      Mongo__Database: fcg_catalog
+      Cache__GameTtlSeconds: "300"
+      Cache__GameListTtlSeconds: "60"
+      Cache__ReviewSummaryTtlSeconds: "120"
     ports:
       - "5002:8080"
     depends_on:
       catalog-db:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      catalog-mongo:
+        condition: service_healthy
+      catalog-redis:
         condition: service_healthy
     restart: unless-stopped
 

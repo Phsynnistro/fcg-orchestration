@@ -26,3 +26,9 @@ data:
   Messaging__ConcurrentMessageLimit: "8"
   Seed__SampleGames: "true"
   OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4317"
+  # Fase 3 — MongoDB (avaliações) e cache Redis. As connection strings (com senha) estão no Secret.
+  Mongo__Database: "fcg_catalog"
+  Mongo__ReviewsCollection: "game_reviews"
+  Cache__GameTtlSeconds: "300"
+  Cache__GameListTtlSeconds: "60"
+  Cache__ReviewSummaryTtlSeconds: "120"

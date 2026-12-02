@@ -45,3 +45,15 @@ jobs:
       - name: API Gateway — kong.yml válido, ConfigMap gerado e chave JWT coerente com o UsersAPI
         working-directory: fcg-orchestration
         run: ./scripts/kong-sync-config.sh --check
+      - name: ConfigMaps do Grafana sincronizados com monitoring/grafana
+        working-directory: fcg-orchestration
+        run: ./scripts/monitoring-sync-dashboards.sh --check
+
+      - name: Configurações do Prometheus válidas (promtool)
+        working-directory: fcg-orchestration
+        run: |
+          yq '.data["prometheus.yml"]' k8s/60-prometheus-02-config.yaml > /tmp/prometheus.k8s.yml
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/monitoring/prometheus/prometheus.compose.yml:/compose.yml:ro" \
+            -v /tmp/prometheus.k8s.yml:/k8s.yml:ro \
+            prom/prometheus:v3.5.0 check config /compose.yml /k8s.yml

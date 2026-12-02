@@ -85,3 +85,14 @@ Legenda: ✅ atendido · ➕ atendido e ampliado (decisão explicada na coluna O
 | 7.5 | Configuração (rotas, políticas) **versionada no repositório de orquestração** | `kong/kong.yml` → ConfigMap gerado por `kong-sync-config.sh`; o CI valida sintaxe, sincronia e chave | `.github/workflows/validate.yml` | ✅ (ADR-0014) |
 | 7.6 | Políticas de borda | `rate-limiting` (10/min no login e no cadastro), `correlation-id`, `request-size-limiting`, `prometheus` | `gateway-smoke.sh` etapa 4 (429) | ➕ |
 | 7.7 | (decorrência) IP real do cliente atrás do gateway | UsersAPI: `UseForwardedHeaders` só para redes confiáveis, `ForwardLimit = 1` | Testes `ForwardedHeadersTests` (fcg-users-api) | ➕ |
+## Fase 3 — Observabilidade, NoSQL e cache
+
+| # | Requisito do enunciado | Onde está | Status |
+|---|---|---|---|
+| F3-3.1 | Opção A: UsersAPI e CatalogAPI expõem métricas no formato Prometheus | `ObservabilityExtensions.cs` (OTel + exporter Prometheus, `GET /metrics`) nos dois repositórios | ✅ |
+| F3-3.2 | Dashboard Grafana: latência, contagem (total e por status code) e taxa de erros | `monitoring/grafana/dashboards/fcg-apis.json` (dashboard "FCG • APIs") | ✅ |
+| F3-3.3 | Prometheus e Grafana implantados via manifestos Kubernetes | `k8s/60-prometheus-*`, `k8s/61-grafana-*` | ✅ (validação estática; testar no cluster) |
+| F3-3.4 | Escolha da stack documentada no README do orquestrador | `README.md` → "Fase 3 — Observabilidade (Opção A)"; ADR-0016 | ✅ |
+| F3-4.1 | NoSQL (MongoDB) com driver oficial | `MongoDB.Driver` 3.x — avaliações de jogos no Catalog; ADR-0017 | ✅ |
+| F3-4.2 | Cache distribuído Redis (StackExchange.Redis / IDistributedCache) | `IDistributedCache` sobre StackExchange.Redis no Catalog; ADR-0018 | ✅ |
+| F3-4.3 | Manifestos/compose atualizados com MongoDB e Redis | `fcg-catalog-api/k8s/07-mongodb.yaml`, `08-redis.yaml`; `docker-compose.yml` | ✅ |
