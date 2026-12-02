@@ -13,7 +13,8 @@ TAG="${TAG:-1.0.0}"
 NS="fcg"
 ORCH="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$ORCH/.." && pwd)"
-SERVICES=(users-api catalog-api payments-api notifications-api)
+SERVICES=(users-api catalog-api payments-api)
+# Notificações: função serverless com Terraform próprio (ADR-0015) → ../fcg-notifications-function/scripts/deploy-kind.sh
 
 step() { printf '\n\033[1;36m▶ %s\033[0m\n' "$*"; }
 fail() { printf '\033[1;31m✖ %s\033[0m\n' "$*" >&2; exit 1; }
@@ -47,7 +48,7 @@ step "kubectl apply -f .   (em $ORCH/k8s)"
 ( cd "$ORCH/k8s" && kubectl apply -f . )
 
 step "Aguardando os rollouts"
-for dep in rabbitmq jaeger users-db catalog-db payments-db users-api catalog-api payments-api notifications-api; do
+for dep in rabbitmq jaeger users-db catalog-db payments-db users-api catalog-api payments-api; do
   kubectl -n "$NS" rollout status "deployment/$dep" --timeout=300s
 done
 
@@ -56,7 +57,8 @@ kubectl -n "$NS" get deploy,pods,svc,hpa
 cat <<MSG
 
 ✅ Deploy concluído.
-   ./scripts/k8s-port-forward.sh   → Users 5001 | Catalog 5002 | Payments 5003 | Notifications 5004 | RabbitMQ 15672 | Jaeger 16686
+   ./scripts/k8s-port-forward.sh   → Users 5001 | Catalog 5002 | Payments 5003 | RabbitMQ 15672 | Jaeger 16686
+   ../fcg-notifications-function/scripts/deploy-kind.sh → função de notificações (KEDA, escala 0→N)
    ./scripts/e2e-flow.sh           → executa os fluxos de ponta a ponta
    HPA com métricas reais: ./scripts/k8s-install-metrics-server.sh
 MSG

@@ -120,7 +120,7 @@ http GET "$CATALOG/api/library" "" "$TOKEN"; expect 200
 echo "$BODY" | jq -e --arg t "$EXP_TITLE" '[.. | objects | select(.title? == $t)] | length == 0' > /dev/null \
   || fail "O jogo recusado apareceu na biblioteca"
 ok "Pedido $REJECTED_ID → Rejected; jogo ausente da biblioteca"
-printf '  → Confira no log do NotificationsAPI: nenhum e-mail de confirmação para o pedido %s\n' "$REJECTED_ID"
+printf '  → Confira no log da função de notificações: nenhum e-mail de confirmação para o pedido %s\n' "$REJECTED_ID"
 
 title "D) REGRAS DE NEGÓCIO E AUTORIZAÇÃO"
 step "Comprar de novo um jogo que já está na biblioteca → 409"
@@ -137,9 +137,9 @@ http POST "$CATALOG/api/games" "$GAME" "$ADMIN_TOKEN"; expect 201; show '{id, ti
 
 title "CONCLUÍDO"
 cat <<MSG
-Veja os e-mails simulados no log do NotificationsAPI:
-  docker compose logs notifications-api            (compose)
-  kubectl -n fcg logs -l app.kubernetes.io/name=notifications-api --tail=80   (Kubernetes)
+Veja os e-mails simulados no log da função de notificações:
+  docker compose logs notifications-function            (compose)
+  kubectl -n fcg logs -l app.kubernetes.io/name=notifications-function --tail=80   (Kubernetes)
 Filas e exchanges: http://localhost:15672  (fcg / fcg_dev_pwd)
 Trace distribuído da compra: http://localhost:16686  → Service "catalog-api" → Operation "POST /api/orders"
 MSG

@@ -31,8 +31,8 @@ jobs:
           path: fcg-payments-api
       - uses: actions/checkout@v4
         with:
-          repository: ${{ github.repository_owner }}/fcg-notifications-api
-          path: fcg-notifications-api
+          repository: ${{ github.repository_owner }}/fcg-notifications-function
+          path: fcg-notifications-function
 
       - name: docker compose config (sintaxe e interpolação)
         working-directory: fcg-orchestration
