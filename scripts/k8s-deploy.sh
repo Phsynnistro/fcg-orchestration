@@ -47,7 +47,7 @@ step "kubectl apply -f .   (em $ORCH/k8s)"
 ( cd "$ORCH/k8s" && kubectl apply -f . )
 
 step "Aguardando os rollouts"
-for dep in rabbitmq jaeger users-db catalog-db payments-db users-api catalog-api payments-api notifications-api; do
+for dep in rabbitmq jaeger users-db catalog-db payments-db users-api catalog-api payments-api notifications-api kong; do
   kubectl -n "$NS" rollout status "deployment/$dep" --timeout=300s
 done
 
@@ -56,7 +56,9 @@ kubectl -n "$NS" get deploy,pods,svc,hpa
 cat <<MSG
 
 ✅ Deploy concluído.
-   ./scripts/k8s-port-forward.sh   → Users 5001 | Catalog 5002 | Payments 5003 | Notifications 5004 | RabbitMQ 15672 | Jaeger 16686
+   API Gateway (Kong)              → http://localhost:8000  (Kind: kind-config.yaml | Docker Desktop: :30080)
+   ./scripts/gateway-smoke.sh      → prova roteamento e validação de JWT pelo gateway
+   ./scripts/k8s-port-forward.sh   → Gateway 8000 | Users 5001 | Catalog 5002 | Payments 5003 | Notifications 5004 | RabbitMQ 15672 | Jaeger 16686
    ./scripts/e2e-flow.sh           → executa os fluxos de ponta a ponta
    HPA com métricas reais: ./scripts/k8s-install-metrics-server.sh
 MSG

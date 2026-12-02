@@ -1,0 +1,200 @@
+# =============================================================================
+#  FIAP Cloud Games — configuração DECLARATIVA do API Gateway (Kong 3.9, modo DB-less)
+#
+#  ESTE arquivo é a fonte da verdade das rotas e políticas do gateway (requisito da Fase 3:
+#  "a configuração do gateway deve ser versionada no repositório de orquestração").
+#  Depois de editar:   ./scripts/kong-sync-config.sh          (gera k8s/70-kong-02-declarative-config.yaml)
+#                      cd k8s && kubectl apply -f .            (o hash novo no Deployment dispara o rollout)
+#  Validar a sintaxe:  ./scripts/kong-sync-config.sh --check   (também roda no CI)
+#
+#  Modelo mental do Kong (Aulas 04–06):
+#    Service  = o upstream (para ONDE vai)          → users-api, catalog-api, payments-api
+#    Route    = a regra de entrada (O QUE casa)     → método + caminho
+#    Plugin   = política aplicada no caminho         → jwt, rate-limiting, correlation-id...
+#    Consumer = QUEM chama (identidade no Kong)      → aqui, o EMISSOR dos tokens (UsersAPI)
+#
+#  Regra de ouro: rota que não está aqui NÃO existe para o mundo externo. /health, /scalar, /openapi e
+#  /.well-known continuam acessíveis só dentro do cluster (o Kong responde 404 "no Route matched").
+# =============================================================================
+_format_version: "3.0"
+_transform: true
+
+# -----------------------------------------------------------------------------
+#  CONSUMER = o emissor dos tokens.
+#  O plugin jwt do Kong OSS NÃO baixa JWKS (isso é o plugin openid-connect, só Enterprise). Ele funciona assim:
+#    1. lê a claim indicada em key_claim_name (aqui "iss" = "fcg-users-api") do token;
+#    2. procura uma credencial jwt_secret com key == esse valor;
+#    3. valida a assinatura com a rsa_public_key dessa credencial e o algoritmo declarado (RS256).
+#  Por isso a chave PÚBLICA fica aqui. Ela NÃO é segredo (é a mesma publicada em /.well-known/jwks.json),
+#  então pode ser versionada. A PRIVADA continua só no Secret do UsersAPI (ADR-0005).
+#  Rotação de chave: ./scripts/generate-jwt-keys.sh → atualizar o Secret do UsersAPI → ./scripts/kong-sync-config.sh
+#  (o --check do script falha se esta chave não corresponder à privada do Secret).
+# -----------------------------------------------------------------------------
+consumers:
+  - username: fcg-users-api
+    custom_id: fcg-users-api
+    tags: [fcg, issuer]
+    jwt_secrets:
+      - key: fcg-users-api # == Jwt__Issuer do UsersAPI (claim "iss")
+        algorithm: RS256
+        rsa_public_key: |
+          -----BEGIN PUBLIC KEY-----
+          MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApbfE6JO9GmhGgGTmFwYe
+          Vzfw4HUGulsRCDIaVyLNQRvrWcoMfRFJ3828f2NxNUvddT0v0Ts+yVu4cE1rZQYB
+          okujVukGOu+fc679ij+klTJWRptWtsIx6WRdS601LGOcNyWHijdeAaWxOcq5nrcF
+          AP5fm3rxcJXI0YBwe+MHptZ12oQGbILD8W5tq65cK7Emz0WOnY3J7oIf4spGoyr0
+          AAEAL9hPvT5aoIYST3bkXgePkXsCKRKdv4pa7Bb3lbWQ+b9sXdyffdynScGCLKvt
+          N8AHAxjcQU+T9iKUeYrC0oMr8TayB5ftA2WVFGQZV0H27uJFXtHsjdC76D3QZZJa
+          CwIDAQAB
+          -----END PUBLIC KEY-----
+
+# -----------------------------------------------------------------------------
+#  PLUGINS GLOBAIS — valem para todas as rotas (uma rota pode sobrescrever com o mesmo plugin).
+# -----------------------------------------------------------------------------
+plugins:
+  # Um ID por requisição, devolvido ao cliente e repassado ao serviço: liga o erro que o cliente viu
+  # ao log do gateway e ao log da API.
+  - name: correlation-id
+    config:
+      header_name: X-Correlation-ID
+      generator: uuid#counter
+      echo_downstream: true
+
+  # Limite de corpo: protege as APIs de payloads gigantes antes de chegarem ao Kestrel.
+  - name: request-size-limiting
+    config:
+      allowed_payload_size: 1
+      size_unit: megabytes
+
+  # Teto genérico por IP. policy "local" = contador em memória de CADA réplica do Kong: com 2 réplicas o teto
+  # efetivo é ~2x. Para contador global exato: policy "redis" (custa uma ida ao Redis por requisição).
+  - name: rate-limiting
+    config:
+      minute: 300
+      limit_by: ip
+      policy: local
+      fault_tolerant: true
+      hide_client_headers: false
+
+  # Métricas no formato Prometheus em http://<pod>:8100/metrics (status listener, não exposto para fora).
+  - name: prometheus
+    config:
+      status_code_metrics: true
+      latency_metrics: true
+      bandwidth_metrics: true
+      upstream_health_metrics: false
+      per_consumer: false
+
+# -----------------------------------------------------------------------------
+#  SERVICES + ROUTES
+#  URL com FQDN (<svc>.<namespace>.svc.cluster.local): o resolvedor DNS do Kong é próprio (não é o da libc);
+#  o nome completo evita depender de search domains.
+#  strip_path: false → o caminho chega ao serviço exatamente como o cliente enviou (/api/users/me → /api/users/me).
+#  retries: 1 → só para falha de conexão/timeout. O risco de repetir um POST é coberto pelas regras de negócio
+#  (compra duplicada = 409, e-mail único no cadastro).
+# -----------------------------------------------------------------------------
+services:
+  # =========================================================== UsersAPI ====
+  - name: users-api
+    url: http://users-api.fcg.svc.cluster.local:80
+    connect_timeout: 5000
+    read_timeout: 15000
+    write_timeout: 15000
+    retries: 1
+    tags: [fcg, users]
+    routes:
+      # Públicas: sem token (é aqui que o token NASCE). Regex com âncora ($) para casar SÓ o caminho exato:
+      # um prefixo "/api/users" com POST também deixaria passar POST /api/users/qualquer-coisa sem token.
+      - name: users-login
+        methods: [POST]
+        paths: ["~/api/auth/login$"]
+        strip_path: false
+        tags: [public]
+        plugins:
+          # Mais rígido que o global: força bruta de senha é barrada na BORDA, antes de gastar CPU com hash.
+          - name: rate-limiting
+            config: { minute: 10, limit_by: ip, policy: local, fault_tolerant: true }
+
+      - name: users-register
+        methods: [POST]
+        paths: ["~/api/users$"]
+        strip_path: false
+        tags: [public]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 10, limit_by: ip, policy: local, fault_tolerant: true }
+
+      # Protegidas: /api/users/me, /api/users/{id}, /api/users?page=...
+      # O gateway garante "token válido" (autenticação). "É Admin?" (autorização) continua na API,
+      # que conhece as regras de negócio — o Kong não lê a claim role.
+      - name: users-protected
+        methods: [GET]
+        paths: ["/api/users"]
+        strip_path: false
+        tags: [protected]
+        plugins:
+          - name: jwt
+            config: &jwt
+              key_claim_name: iss
+              claims_to_verify: [exp, nbf]
+              maximum_expiration: 3600 # = Jwt__AccessTokenLifetimeMinutes (60) do UsersAPI
+              header_names: [authorization]
+              uri_param_names: [] # token em query string vaza em logs e histórico: desligado
+              cookie_names: []
+              run_on_preflight: true
+
+  # ========================================================= CatalogAPI ====
+  - name: catalog-api
+    url: http://catalog-api.fcg.svc.cluster.local:80
+    connect_timeout: 5000
+    read_timeout: 15000
+    write_timeout: 15000
+    retries: 1
+    tags: [fcg, catalog]
+    routes:
+      # Vitrine pública: GET /api/games e /api/games/{id} são AllowAnonymous na API.
+      - name: catalog-games-read
+        methods: [GET]
+        paths: ["/api/games"]
+        strip_path: false
+        tags: [public]
+
+      # Escrita no catálogo (a API ainda exige o papel Admin).
+      - name: catalog-games-write
+        methods: [POST, PUT, DELETE]
+        paths: ["/api/games"]
+        strip_path: false
+        tags: [protected]
+        plugins:
+          - name: jwt
+            config: *jwt
+
+      # Compra e biblioteca.
+      - name: catalog-orders-library
+        methods: [GET, POST]
+        paths: ["/api/orders", "/api/library"]
+        strip_path: false
+        tags: [protected]
+        plugins:
+          - name: jwt
+            config: *jwt
+
+  # ======================================================== PaymentsAPI ====
+  # Fora do mínimo do enunciado (que cita Users e Catalog), mas sem ela o gateway não seria a ÚNICA porta de
+  # entrada: o cliente consulta o pagamento do pedido em GET /api/payments/orders/{id}.
+  - name: payments-api
+    url: http://payments-api.fcg.svc.cluster.local:80
+    connect_timeout: 5000
+    read_timeout: 15000
+    write_timeout: 15000
+    retries: 1
+    tags: [fcg, payments]
+    routes:
+      - name: payments-read
+        methods: [GET]
+        paths: ["/api/payments"]
+        strip_path: false
+        tags: [protected]
+        plugins:
+          - name: jwt
+            config: *jwt

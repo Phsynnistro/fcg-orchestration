@@ -41,3 +41,7 @@ jobs:
       - name: Manifestos de k8s/ sincronizados com os repositórios dos serviços
         working-directory: fcg-orchestration
         run: ./scripts/k8s-sync-manifests.sh --check
+
+      - name: API Gateway — kong.yml válido, ConfigMap gerado e chave JWT coerente com o UsersAPI
+        working-directory: fcg-orchestration
+        run: ./scripts/kong-sync-config.sh --check
