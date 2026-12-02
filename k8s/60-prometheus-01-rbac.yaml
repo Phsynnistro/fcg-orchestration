@@ -1,0 +1,46 @@
+# Fase 3 — Observabilidade (Opção A): Prometheus.
+#
+# RBAC: para DESCOBRIR os pods sozinho (kubernetes_sd_configs), o Prometheus consulta a API do Kubernetes.
+# Damos o mínimo: só leitura (get/list/watch) de pods, services e endpoints, e só no namespace fcg
+# (Role, não ClusterRole). Os pods das APIs continuam com automountServiceAccountToken: false.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus-discovery
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "endpoints"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus-discovery
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: fcg
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prometheus-discovery

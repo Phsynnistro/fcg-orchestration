@@ -37,6 +37,10 @@ spec:
         app.kubernetes.io/version: "1.0.0"
       annotations:
         fcg.dev/description: "Identidade: cadastro, login (JWT RS256) e autorização"
+        # Fase 3 — descoberta pelo Prometheus (k8s/60-prometheus-*): raspa cada POD (não o Service) em :8080/metrics.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
     spec:
       automountServiceAccountToken: false # a aplicação não fala com a API do Kubernetes
       terminationGracePeriodSeconds: 30

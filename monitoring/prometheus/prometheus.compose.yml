@@ -1,0 +1,26 @@
+# =============================================================================
+#  Prometheus — configuração do DOCKER COMPOSE (descoberta estática pelo nome do serviço).
+#  No Kubernetes a configuração é outra (descoberta de PODS): k8s/60-prometheus-01-config.yaml.
+#
+#  Modelo PULL: o Prometheus chama GET /metrics de cada alvo a cada scrape_interval e guarda séries temporais.
+# =============================================================================
+global:
+  scrape_interval: 5s      # curto para o dashboard parecer "tempo real" na demo (produção: 15–30 s)
+  scrape_timeout: 4s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: fcg-apis
+    metrics_path: /metrics
+    static_configs:
+      # O rótulo "service" é o que o dashboard usa para separar Users de Catalog.
+      - targets: ["users-api:8080"]
+        labels:
+          service: users-api
+      - targets: ["catalog-api:8080"]
+        labels:
+          service: catalog-api
+
+  - job_name: prometheus # o próprio Prometheus (útil para checar se o scrape está saudável)
+    static_configs:
+      - targets: ["localhost:9090"]

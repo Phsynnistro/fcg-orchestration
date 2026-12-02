@@ -1,0 +1,138 @@
+# Fase 3 — Persistência poliglota: MongoDB do catalog-api (avaliações de jogos).
+#
+# Database per Service vale TAMBÉM para o NoSQL: este Mongo pertence só ao catalog-api.
+# Mesmo padrão do PostgreSQL (ADR-0010): Deployment com 1 réplica + PVC + estratégia Recreate.
+# Produção: MongoDB Atlas ou Azure Cosmos DB for MongoDB (replica set gerenciado, backup, TLS).
+#
+# Por que 1 réplica? MongoDB escala com REPLICA SET (eleição de primário, oplog), o que exige StatefulSet ou
+# um Operator — fora do escopo do curso. Aumentar "replicas" aqui criaria 2 mongod no MESMO volume: corrupção.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalog-mongo-init
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: catalog-mongo
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: database
+    app.kubernetes.io/version: "1.0.0"
+data:
+  # Executado pela imagem oficial UMA vez (volume vazio), como root. Cria o usuário da APLICAÇÃO com
+  # readWrite apenas no banco do serviço (menor privilégio). Valores vêm do Secret catalog-mongo-credentials.
+  10-catalog-app-user.js: |
+    const database = process.env.MONGO_APP_DATABASE;
+    const username = process.env.MONGO_APP_USERNAME;
+    const password = process.env.MONGO_APP_PASSWORD;
+
+    db.getSiblingDB(database).createUser({
+      user: username,
+      pwd: password,
+      roles: [{ role: "readWrite", db: database }],
+    });
+
+    print(`Usuário de aplicação '${username}' criado com readWrite em '${database}'.`);
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: catalog-mongo-data
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: catalog-mongo
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: database
+    app.kubernetes.io/version: "1.0.0"
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog-mongo
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: catalog-mongo
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: database
+    app.kubernetes.io/version: "1.0.0"
+  annotations:
+    kubernetes.io/change-cause: "mongo:8.0 — avaliações do catalog-api (Fase 3)"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # o pod antigo solta o volume antes do novo subir: nunca dois mongod no mesmo diretório
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: catalog-mongo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: catalog-mongo
+        app.kubernetes.io/part-of: fcg
+        app.kubernetes.io/component: database
+        app.kubernetes.io/version: "1.0.0"
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:8.0
+          ports:
+            - name: mongo
+              containerPort: 27017
+          envFrom:
+            - secretRef:
+                name: catalog-mongo-credentials
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 768Mi
+          readinessProbe:
+            exec:
+              command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 4
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: catalog-mongo-data
+        - name: init
+          configMap:
+            name: catalog-mongo-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-mongo # a connection string usa este nome: mongodb://...@catalog-mongo:27017
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: catalog-mongo
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: database
+    app.kubernetes.io/version: "1.0.0"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: catalog-mongo
+  ports:
+    - name: mongo
+      port: 27017
+      targetPort: mongo
