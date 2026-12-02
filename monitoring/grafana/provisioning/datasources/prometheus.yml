@@ -1,0 +1,13 @@
+# Grafana provisioning: o datasource nasce configurado (nada de clicar em "Add data source").
+# O "uid" fixo é referenciado pelo dashboard JSON — por isso o dashboard funciona em qualquer instalação.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: fcg-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 5s # igual ao scrape_interval: o $__rate_interval do Grafana fica correto

@@ -1,0 +1,58 @@
+# Configuração do Prometheus no Kubernetes. Diferença para o compose (monitoring/prometheus/prometheus.compose.yml):
+# aqui os alvos NÃO são fixos. Com HPA, réplicas nascem e morrem; o Prometheus lista os PODS do namespace
+# e raspa os que pedem isso nas anotações:
+#   prometheus.io/scrape: "true"   prometheus.io/port: "8080"   prometheus.io/path: "/metrics"
+# Qualquer serviço novo (ex.: o Kong, com o plugin prometheus) entra no monitoramento só com as anotações.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 5s      # curto para o dashboard parecer "tempo real" na demo (produção: 15–30 s)
+      scrape_timeout: 4s
+      evaluation_interval: 15s
+
+    scrape_configs:
+      - job_name: fcg-pods
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [fcg]
+        relabel_configs:
+          # 1) Só pods que pediram para ser raspados.
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          # 2) Só pods prontos (Running); pods em Pending/Succeeded não têm o que expor.
+          - source_labels: [__meta_kubernetes_pod_phase]
+            action: keep
+            regex: Running
+          # 3) Caminho do endpoint (padrão /metrics).
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          # 4) Endereço = IP do pod + porta da anotação.
+          - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: (.+);(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          # 5) Rótulos úteis no dashboard: "service" (mesmo nome usado no compose) e o pod (réplica).
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            target_label: service
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]

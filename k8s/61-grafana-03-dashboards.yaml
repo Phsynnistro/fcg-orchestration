@@ -1,0 +1,840 @@
+# GERADO por scripts/monitoring-sync-dashboards.sh a partir de monitoring/grafana/dashboards — não edite à mão.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+data:
+  fcg-apis.json: |
+    {
+      "uid": "fcg-apis",
+      "title": "FCG • APIs (Users e Catalog)",
+      "tags": [
+        "fcg",
+        "fase-3",
+        "red"
+      ],
+      "description": "Método RED (Rate, Errors, Duration) das APIs Users e Catalog, a partir do histograma http.server.request.duration do ASP.NET Core exportado pelo OpenTelemetry.",
+      "timezone": "browser",
+      "schemaVersion": 41,
+      "version": 1,
+      "editable": false,
+      "graphTooltip": 1,
+      "refresh": "5s",
+      "time": {
+        "from": "now-15m",
+        "to": "now"
+      },
+      "timepicker": {
+        "refresh_intervals": [
+          "5s",
+          "10s",
+          "30s",
+          "1m",
+          "5m"
+        ]
+      },
+      "templating": {
+        "list": [
+          {
+            "name": "service",
+            "label": "Serviço",
+            "type": "query",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "fcg-prometheus"
+            },
+            "query": {
+              "query": "label_values(http_server_request_duration_seconds_count, service)",
+              "refId": "service"
+            },
+            "definition": "label_values(http_server_request_duration_seconds_count, service)",
+            "includeAll": true,
+            "multi": true,
+            "allValue": ".*",
+            "refresh": 2,
+            "sort": 1,
+            "current": {
+              "selected": true,
+              "text": [
+                "All"
+              ],
+              "value": [
+                "$__all"
+              ]
+            }
+          }
+        ]
+      },
+      "annotations": {
+        "list": []
+      },
+      "panels": [
+        {
+          "id": 1,
+          "type": "row",
+          "title": "Visão geral (agora)",
+          "collapsed": false,
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 24,
+            "h": 1
+          },
+          "panels": []
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "Requisições/s",
+          "description": "Throughput atual por serviço (exclui /metrics e /health).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 1,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": false,
+              "expr": "sum by (service) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval]))",
+              "legendFormat": "{{service}}",
+              "instant": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "unit": "reqps",
+              "noValue": "sem tráfego"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "area",
+            "textMode": "value_and_name"
+          }
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "Taxa de erro 5xx",
+          "description": "Fração das requisições com status 5xx (erro do servidor).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 6,
+            "y": 1,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": false,
+              "expr": "(sum by (service) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\", http_response_status_code=~\"5..\"}[$__rate_interval])) or sum by (service) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval])) * 0) / sum by (service) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval]))",
+              "legendFormat": "{{service}}",
+              "instant": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 0.01
+                  },
+                  {
+                    "color": "red",
+                    "value": 0.05
+                  }
+                ]
+              },
+              "unit": "percentunit",
+              "noValue": "sem tráfego"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "area",
+            "textMode": "value_and_name"
+          }
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "Latência p95",
+          "description": "95% das requisições terminam abaixo deste tempo.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 1,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": false,
+              "expr": "histogram_quantile(0.95, sum by (le, service) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval])))",
+              "legendFormat": "{{service}}",
+              "instant": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 0.3
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              },
+              "unit": "s",
+              "noValue": "sem tráfego"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "area",
+            "textMode": "value_and_name"
+          }
+        },
+        {
+          "id": 5,
+          "type": "stat",
+          "title": "Requisições no período",
+          "description": "Contagem TOTAL de requisições no intervalo do dashboard.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 18,
+            "y": 1,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": false,
+              "expr": "round(sum by (service) (increase(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__range])))",
+              "legendFormat": "{{service}}",
+              "instant": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "purple",
+                    "value": null
+                  }
+                ]
+              },
+              "unit": "short",
+              "noValue": "sem tráfego"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "area",
+            "textMode": "value_and_name"
+          }
+        },
+        {
+          "id": 6,
+          "type": "row",
+          "title": "Tráfego",
+          "collapsed": false,
+          "gridPos": {
+            "x": 0,
+            "y": 5,
+            "w": 24,
+            "h": 1
+          },
+          "panels": []
+        },
+        {
+          "id": 7,
+          "type": "timeseries",
+          "title": "Requisições/s por serviço",
+          "description": "rate() do contador de requisições: quantas por segundo, em média, na janela.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 6,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": true,
+              "expr": "sum by (service) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval]))",
+              "legendFormat": "{{service}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "custom": {
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 8,
+          "type": "timeseries",
+          "title": "Requisições/s por status code",
+          "description": "Mesmo contador, separado por http_response_status_code (2xx, 4xx, 5xx...).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 6,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": true,
+              "expr": "sum by (service, http_response_status_code) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval]))",
+              "legendFormat": "{{service}} {{http_response_status_code}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "custom": {
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 9,
+          "type": "bargauge",
+          "title": "Total por status code (período)",
+          "description": "Contagem absoluta de requisições por serviço e status no intervalo selecionado.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 14,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": false,
+              "expr": "round(sum by (service, http_response_status_code) (increase(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__range]))) > 0",
+              "legendFormat": "{{http_response_status_code}} · {{service}}",
+              "instant": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "gradient",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            }
+          }
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "Taxa de erro (4xx e 5xx)",
+          "description": "5xx = falha do servidor (alerta!). 4xx = erro do cliente (validação, 401/403/404) — acompanhar, mas não é incidente por si só.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 14,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": true,
+              "expr": "(sum by (service) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\", http_response_status_code=~\"5..\"}[$__rate_interval])) or sum by (service) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval])) * 0) / sum by (service) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval]))",
+              "legendFormat": "{{service}} 5xx"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "B",
+              "editorMode": "code",
+              "range": true,
+              "expr": "(sum by (service) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\", http_response_status_code=~\"4..\"}[$__rate_interval])) or sum by (service) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval])) * 0) / sum by (service) (rate(http_server_request_duration_seconds_count{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval]))",
+              "legendFormat": "{{service}} 4xx"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "max": 1,
+              "min": 0,
+              "unit": "percentunit",
+              "custom": {
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 11,
+          "type": "row",
+          "title": "Latência",
+          "collapsed": false,
+          "gridPos": {
+            "x": 0,
+            "y": 22,
+            "w": 24,
+            "h": 1
+          },
+          "panels": []
+        },
+        {
+          "id": 12,
+          "type": "timeseries",
+          "title": "Latência p50 / p95 / p99 por serviço",
+          "description": "Percentis calculados do HISTOGRAMA (buckets). Média esconde a cauda: olhe p95/p99.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 23,
+            "w": 12,
+            "h": 9
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": true,
+              "expr": "histogram_quantile(0.5, sum by (le, service) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval])))",
+              "legendFormat": "{{service}} p50"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "B",
+              "editorMode": "code",
+              "range": true,
+              "expr": "histogram_quantile(0.95, sum by (le, service) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval])))",
+              "legendFormat": "{{service}} p95"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "C",
+              "editorMode": "code",
+              "range": true,
+              "expr": "histogram_quantile(0.99, sum by (le, service) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval])))",
+              "legendFormat": "{{service}} p99"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "custom": {
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 13,
+          "type": "timeseries",
+          "title": "Latência p95 por rota",
+          "description": "Qual endpoint está lento? http_route é o TEMPLATE (/api/games/{id:guid}), não a URL — cardinalidade controlada.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 23,
+            "w": 12,
+            "h": 9
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": true,
+              "expr": "histogram_quantile(0.95, sum by (le, service, http_route) (rate(http_server_request_duration_seconds_bucket{service=~\"$service\", http_route!~\"/metrics|/health.*\"}[$__rate_interval])))",
+              "legendFormat": "{{service}} {{http_route}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "custom": {
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 14,
+          "type": "row",
+          "title": "Cache Redis (catalog-api)",
+          "collapsed": false,
+          "gridPos": {
+            "x": 0,
+            "y": 32,
+            "w": 24,
+            "h": 1
+          },
+          "panels": []
+        },
+        {
+          "id": 15,
+          "type": "timeseries",
+          "title": "Cache hit ratio por área",
+          "description": "hits / (hits + misses). Perto de 1 = o Redis está poupando o banco.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 33,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": true,
+              "expr": "sum by (cache_area) (rate(fcg_cache_lookups_total{cache_result=\"hit\"}[$__rate_interval])) / sum by (cache_area) (rate(fcg_cache_lookups_total{cache_result=~\"hit|miss\"}[$__rate_interval]))",
+              "legendFormat": "{{cache_area}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "max": 1,
+              "min": 0,
+              "unit": "percentunit",
+              "custom": {
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 16,
+          "type": "timeseries",
+          "title": "Consultas ao cache por resultado",
+          "description": "error > 0 indica Redis indisponível: a API segue respondendo pelo banco (degradação).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fcg-prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 33,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "fcg-prometheus"
+              },
+              "refId": "A",
+              "editorMode": "code",
+              "range": true,
+              "expr": "sum by (cache_area, cache_result) (rate(fcg_cache_lookups_total[$__rate_interval]))",
+              "legendFormat": "{{cache_area}} {{cache_result}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "custom": {
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        }
+      ]
+    }

@@ -12,5 +12,7 @@ forward payments-api 5003:80
 forward notifications-api 5004:80
 forward rabbitmq 15672:15672
 forward jaeger 16686:16686
+forward prometheus 9090:9090   # Fase 3 — métricas
+forward grafana 3000:3000      # Fase 3 — dashboard
 echo "(Ctrl+C para encerrar)"
 wait
