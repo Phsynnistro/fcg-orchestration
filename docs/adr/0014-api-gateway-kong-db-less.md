@@ -66,10 +66,11 @@ ainda recusa. É a lógica de *zero trust*: a rede interna não é considerada c
   defesa em profundidade.
 - ➖ Com `rate-limiting` em `policy: local`, cada réplica conta separadamente: com N pods, o teto efetivo é cerca de
   N vezes o configurado. Para um teto global exato, use `policy: redis`, que custa uma ida ao Redis por requisição.
-- ⚠ **O IP do cliente nas APIs passa a ser o do Kong.** O rate limiting do UsersAPI (20/min por IP) agora vê todos
-  os clientes como um só e pode barrar usuários legítimos sob carga. A correção pertence ao UsersAPI:
-  `UseForwardedHeaders` confiando apenas na rede do cluster, para ler o `X-Forwarded-For` que o Kong envia.
-  Até lá, a proteção contra força bruta efetiva é a do gateway (10/min por IP real).
+- ⚠ **O IP do cliente nas APIs passa a ser o do Kong.** Sem tratamento, o rate limiting do UsersAPI (20/min por IP)
+  veria todos os clientes como um só. Resolvido no UsersAPI com `UseForwardedHeaders`: o `X-Forwarded-For` só é aceito
+  de redes confiáveis (`ForwardedHeaders__KnownNetworks__0=10.0.0.0/8`, a rede de pods) e com `ForwardLimit = 1`.
+  O Kong **acrescenta** o IP real ao fim do cabeçalho, então vale a entrada que ele escreveu, e um cliente que forja
+  `X-Forwarded-For` não escapa do limite. Ficam duas camadas: 10/min por IP no gateway e 20/min por IP na API.
 - ➖ Sem TLS na borda (laboratório local). Em nuvem: `type: LoadBalancer` + certificado no balanceador ou no Kong.
 
 **Como provar (vídeo).** `./scripts/gateway-smoke.sh`: rota pública, login, 404 para endpoints internos, 401 sem

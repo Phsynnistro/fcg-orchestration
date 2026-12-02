@@ -84,3 +84,4 @@ Legenda: ✅ atendido · ➕ atendido e ampliado (decisão explicada na coluna O
 | 7.4 | **Roteamento** para UsersAPI e CatalogAPI | Rotas por método + caminho, `strip_path: false` | `gateway-smoke.sh` etapas 1 e 3; Admin API `GET /routes` | ✅ |
 | 7.5 | Configuração (rotas, políticas) **versionada no repositório de orquestração** | `kong/kong.yml` → ConfigMap gerado por `kong-sync-config.sh`; o CI valida sintaxe, sincronia e chave | `.github/workflows/validate.yml` | ✅ (ADR-0014) |
 | 7.6 | Políticas de borda | `rate-limiting` (10/min no login e no cadastro), `correlation-id`, `request-size-limiting`, `prometheus` | `gateway-smoke.sh` etapa 4 (429) | ➕ |
+| 7.7 | (decorrência) IP real do cliente atrás do gateway | UsersAPI: `UseForwardedHeaders` só para redes confiáveis, `ForwardLimit = 1` | Testes `ForwardedHeadersTests` (fcg-users-api) | ➕ |

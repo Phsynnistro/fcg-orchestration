@@ -24,4 +24,7 @@ data:
   Seed__AdminEmail: "admin@fcg.local"
   RateLimiting__Authentication__PermitLimit: "20"
   RateLimiting__Authentication__WindowSeconds: "60"
+  # Rede de pods do cluster (onde roda o Kong): só proxies daqui podem informar o IP do cliente via X-Forwarded-For.
+  # 10.0.0.0/8 cobre Kind/Minikube (10.244.0.0/16) e Docker Desktop (10.1.0.0/16).
+  ForwardedHeaders__KnownNetworks__0: "10.0.0.0/8"
   OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4317"
