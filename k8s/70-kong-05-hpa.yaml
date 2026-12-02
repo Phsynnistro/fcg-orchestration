@@ -1,0 +1,30 @@
+# O gateway é o gargalo natural (todo tráfego passa por ele), então escala como as APIs: 2 a 5 réplicas a 70%
+# de CPU. Só funciona porque o Kong é DB-less e sem estado. Atenção ao rate-limiting com policy "local":
+# cada réplica conta separado, então o teto efetivo cresce junto com o número de pods (ADR-0014).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: kong
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: kong
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: api-gateway
+    app.kubernetes.io/version: "3.9.5"
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: kong
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 120

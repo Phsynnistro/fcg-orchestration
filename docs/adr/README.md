@@ -18,3 +18,4 @@ negativas). Decisões não são apagadas: quando mudam, um novo ADR **substitui*
 | [0011](0011-observabilidade-com-opentelemetry-e-jaeger.md) | Observabilidade com OpenTelemetry e Jaeger | Aceita |
 | [0012](0012-resiliencia.md) | Resiliência: retry, circuit breaker e timeouts | Aceita |
 | [0013](0013-repositorio-de-ambiente.md) | Orquestrador como repositório de ambiente | Aceita |
+| [0014](0014-api-gateway-kong-db-less.md) | API Gateway com Kong OSS em modo DB-less | Aceita |

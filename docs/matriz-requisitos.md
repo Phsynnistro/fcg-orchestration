@@ -69,3 +69,19 @@ Legenda: ✅ atendido · ➕ atendido e ampliado (decisão explicada na coluna O
 | HPA, probes, anotações, PVC | Conteúdo das aulas de Kubernetes aplicado | Aulas 3, 6, 7 e 8 |
 | Rate limiting no login/cadastro | Mitiga força bruta | Aula 07 |
 | Trivy no CI | Análise de vulnerabilidades das imagens | Docker — Segurança de Contêineres |
+
+---
+
+# Fase 3 (*TC NETT – Fase 3*)
+
+## 7. API Gateway
+
+| # | Requisito | Implementação | Evidência | Status |
+|---|---|---|---|---|
+| 7.1 | Gateway como **única porta de entrada** (Kong em K8s via manifestos) | Kong OSS 3.9.5 DB-less, `k8s/70-kong-*`; APIs seguem `ClusterIP`, só `kong-proxy` é exposto | `kubectl -n fcg get svc` (só `kong-proxy` é NodePort); `gateway-smoke.sh` etapa 1 | ✅ |
+| 7.2 | Receber todas as requisições externas | Rotas para Users, Catalog e Payments; endpoints internos (`/health`, `/scalar`, `/.well-known`) dão 404 | `gateway-smoke.sh` etapa 1; `e2e-flow.sh` com as 3 URLs no gateway | ➕ Payments também roteado |
+| 7.3 | **Validar token JWT** | Plugin `jwt` RS256 com Consumer do emissor (`iss = fcg-users-api`), `exp`/`nbf`, validade máxima de 3600 s, token só no header | `gateway-smoke.sh` etapa 2: sem token, forjado e adulterado → 401; válido → 200 | ➕ APIs revalidam (defesa em profundidade) |
+| 7.4 | **Roteamento** para UsersAPI e CatalogAPI | Rotas por método + caminho, `strip_path: false` | `gateway-smoke.sh` etapas 1 e 3; Admin API `GET /routes` | ✅ |
+| 7.5 | Configuração (rotas, políticas) **versionada no repositório de orquestração** | `kong/kong.yml` → ConfigMap gerado por `kong-sync-config.sh`; o CI valida sintaxe, sincronia e chave | `.github/workflows/validate.yml` | ✅ (ADR-0014) |
+| 7.6 | Políticas de borda | `rate-limiting` (10/min no login e no cadastro), `correlation-id`, `request-size-limiting`, `prometheus` | `gateway-smoke.sh` etapa 4 (429) | ➕ |
+| 7.7 | (decorrência) IP real do cliente atrás do gateway | UsersAPI: `UseForwardedHeaders` só para redes confiáveis, `ForwardLimit = 1` | Testes `ForwardedHeadersTests` (fcg-users-api) | ➕ |
