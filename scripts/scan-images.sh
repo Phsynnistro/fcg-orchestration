@@ -5,7 +5,7 @@
 set -euo pipefail
 TAG="${TAG:-1.0.0}"
 SEVERITY="${SEVERITY:-CRITICAL,HIGH}"
-for svc in users-api catalog-api payments-api notifications-api; do
+for svc in users-api catalog-api payments-api notifications-function; do
   image="fcg/$svc:$TAG"
   printf '\n\033[1;36m▶ %s\033[0m\n' "$image"
   if command -v trivy >/dev/null; then

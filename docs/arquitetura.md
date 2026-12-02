@@ -3,6 +3,11 @@
 > Do monólito a quatro microsserviços orientados a eventos, cada um com repositório, banco,
 > imagem e ciclo de vida próprios. Este documento explica **o quê** e, principalmente, **por quê**.
 > As decisões individuais estão registradas como ADRs em [`docs/adr`](adr).
+>
+> **Fase 3:** o serviço de notificações deixou de ser um container 24/7 e virou uma função serverless
+> (Azure Functions isolated + gatilho RabbitMQ, escalada de 0 a N pelo KEDA), consumindo as filas
+> `notifications-fn.*` com DLQ. Detalhes em [ADR-0015](adr/0015-notificacoes-como-funcao-serverless.md)
+> e no repositório `fcg-notifications-function`.
 
 ## 1. Visão geral
 
@@ -14,7 +19,7 @@ flowchart LR
         users[UsersAPI<br/>identidade · JWT]
         catalog[CatalogAPI<br/>jogos · pedidos · biblioteca]
         payments[PaymentsAPI<br/>pagamentos simulados]
-        notifications[NotificationsAPI<br/>e-mails simulados]
+        notifications[Notifications Function<br/>Azure Functions + KEDA, 0→N]
 
         usersdb[(users-db)]
         catalogdb[(catalog-db)]
@@ -49,7 +54,7 @@ flowchart LR
 | **UsersAPI** | Cadastro, autenticação (emissão de JWT), autorização | `Users` | `UserCreatedEvent` | — |
 | **CatalogAPI** | CRUD de jogos, início e conclusão da compra, biblioteca | `Games`, `Orders`, `LibraryItems` | `OrderPlacedEvent` | `PaymentProcessedEvent` |
 | **PaymentsAPI** | Processar (simular) pagamento | `Payments` | `PaymentProcessedEvent` | `OrderPlacedEvent` |
-| **NotificationsAPI** | Enviar (simular) e-mails | — (stateless) | — | `UserCreatedEvent`, `PaymentProcessedEvent` |
+| **Notifications Function** | Enviar (simular) e-mails | — (stateless) | — | `UserCreatedEvent`, `PaymentProcessedEvent` |
 
 A única chamada HTTP entre serviços é a obtenção da **chave pública** de assinatura (JWKS), feita
 pelo nome do Service do Kubernetes (`http://users-api:80`), protegida por retry/circuit breaker e cacheada.
@@ -64,14 +69,14 @@ sequenceDiagram
     participant API as UsersAPI
     participant DB as users-db
     participant MQ as RabbitMQ
-    participant N as NotificationsAPI
+    participant N as Notifications Function
 
     U->>API: POST /api/users
     API->>DB: BEGIN · INSERT Users · INSERT OutboxMessage(UserCreatedEvent) · COMMIT
     API-->>U: 201 Created
     Note over API,DB: Outbox: usuário e evento gravados na MESMA transação
     API->>MQ: entrega assíncrona do outbox (exchange fcg.user-created)
-    MQ->>N: fila notifications.user-created
+    MQ->>N: fila notifications-fn.user-created
     N->>N: e-mail de boas-vindas (log)
 ```
 
@@ -86,7 +91,7 @@ sequenceDiagram
     participant MQ as RabbitMQ
     participant P as PaymentsAPI
     participant PDB as payments-db
-    participant N as NotificationsAPI
+    participant N as Notifications Function
 
     U->>C: POST /api/orders {gameId} (JWT)
     C->>CDB: INSERT Order(Pending) + OutboxMessage(OrderPlacedEvent)
@@ -99,7 +104,7 @@ sequenceDiagram
         MQ->>C: catalog.payment-processed
         C->>CDB: Order → Approved/Rejected · (+ LibraryItem se aprovado)
     and
-        MQ->>N: notifications.payment-processed
+        MQ->>N: notifications-fn.payment-processed
         N->>N: se Approved → e-mail de confirmação
     end
     U->>C: GET /api/orders/{id} → Approved
@@ -128,10 +133,10 @@ flowchart LR
         e3[fcg.payment-processed]
     end
     subgraph queues [Filas · 1 por serviço consumidor]
-        q1[notifications.user-created]
+        q1[notifications-fn.user-created]
         q2[payments.order-placed]
         q3[catalog.payment-processed]
-        q4[notifications.payment-processed]
+        q4[notifications-fn.payment-processed]
     end
     e1 --> q1
     e2 --> q2
@@ -195,7 +200,7 @@ flowchart LR
         d --> e[(INSERT Payments)]
         d --> f[publish fcg.payment-processed]
         f --> g[catalog-api<br/>consume PaymentProcessed]
-        f --> h[notifications-api<br/>consume PaymentProcessed]
+        f --> h[notifications-function<br/>consume PaymentProcessed]
     end
 ```
 

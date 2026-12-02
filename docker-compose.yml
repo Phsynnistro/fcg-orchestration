@@ -7,7 +7,7 @@
 #  Para sobrescrever, crie um .env a partir do .env.example (o .env não vai para o Git).
 #
 #  Pré-requisito: os 5 repositórios clonados lado a lado (ver README):
-#    ./fcg-orchestration  ./fcg-users-api  ./fcg-catalog-api  ./fcg-payments-api  ./fcg-notifications-api
+#    ./fcg-orchestration  ./fcg-users-api  ./fcg-catalog-api  ./fcg-payments-api  ./fcg-notifications-function
 #
 #  Portas no host: Users 5001 | Catalog 5002 | Payments 5003 | Notifications 5004
 #                  RabbitMQ UI 15672 | Jaeger UI 16686 | Prometheus 9090 | Grafana 3000
@@ -277,20 +277,35 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  notifications-api:
-    build: ../fcg-notifications-api
-    image: fcg/notifications-api:1.0.0
+  # NotificationsAPI virou função serverless (Fase 3, ADR-0015): repositório fcg-notifications-function.
+  # No Kubernetes ela escala de 0 a N com KEDA; aqui no compose roda sempre ligada, só para desenvolvimento.
+  # Sem MassTransit no consumidor, a topologia (filas notifications-fn.*, DLQs e bindings) é declarada antes:
+  notifications-topology:
+    image: curlimages/curl:8.11.1
+    entrypoint: ["sh", "/topology/rabbitmq-topology.sh"]
     environment:
-      ASPNETCORE_ENVIRONMENT: Production
-      RabbitMq__Host: rabbitmq
-      RabbitMq__Username: ${RABBITMQ_USER:-fcg}
-      RabbitMq__Password: ${RABBITMQ_PASSWORD:-fcg_dev_pwd}
-      Messaging__Queues__UserCreated: notifications.user-created
-      Messaging__Queues__PaymentProcessed: notifications.payment-processed
+      RABBITMQ_API: http://rabbitmq:15672
+      RABBITMQ_USER: ${RABBITMQ_USER:-fcg}
+      RABBITMQ_PASS: ${RABBITMQ_PASSWORD:-fcg_dev_pwd}
+    volumes:
+      - ../fcg-notifications-function/scripts:/topology:ro
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: "no"
+
+  notifications-function:
+    build: ../fcg-notifications-function
+    image: fcg/notifications-function:1.0.0
+    environment:
+      RabbitMqConnection: amqp://${RABBITMQ_USER:-fcg}:${RABBITMQ_PASSWORD:-fcg_dev_pwd}@rabbitmq:5672/
+      UserCreatedQueueName: notifications-fn.user-created
+      PaymentProcessedQueueName: notifications-fn.payment-processed
+      AzureWebJobsStorage: ""
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
     ports:
       - "5004:8080"
     depends_on:
-      rabbitmq:
-        condition: service_healthy
+      notifications-topology:
+        condition: service_completed_successfully
     restart: unless-stopped
