@@ -1,0 +1,100 @@
+# Prometheus (servidor de séries temporais). Armazenamento em emptyDir: as métricas somem se o pod reiniciar —
+# aceitável em ambiente de estudo (retenção de 2 dias). Produção: PVC ou um backend gerenciado
+# (Azure Monitor managed Prometheus, Amazon Managed Prometheus, Grafana Cloud).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+  annotations:
+    kubernetes.io/change-cause: "prom/prometheus:v3.5.0 — métricas das APIs (Fase 3)"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: prometheus
+        app.kubernetes.io/part-of: fcg
+        app.kubernetes.io/component: observability
+      annotations:
+        fcg.dev/description: "Coleta (pull) e armazena as métricas expostas em /metrics"
+    spec:
+      serviceAccountName: prometheus # precisa do token: consulta a API do Kubernetes para descobrir pods
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534 # nobody (padrão da imagem oficial)
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=2d
+            - --web.enable-lifecycle # recarregar a config sem reiniciar: POST /-/reload
+          ports:
+            - name: http
+              containerPort: 9090
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 768Mi
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            - name: data
+              mountPath: /prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus # o datasource do Grafana usa http://prometheus:9090
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: prometheus
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http

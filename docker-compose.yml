@@ -10,8 +10,8 @@
 #    ./fcg-orchestration  ./fcg-users-api  ./fcg-catalog-api  ./fcg-payments-api  ./fcg-notifications-api
 #
 #  Portas no host: Users 5001 | Catalog 5002 | Payments 5003 | Notifications 5004
-#                  RabbitMQ UI 15672 | Jaeger UI 16686
-#  Bancos e OTLP expostos só em 127.0.0.1 (para depurar com dotnet run / DBeaver).
+#                  RabbitMQ UI 15672 | Jaeger UI 16686 | Prometheus 9090 | Grafana 3000
+#  Bancos, MongoDB, Redis e OTLP expostos só em 127.0.0.1 (para depurar com dotnet run / DBeaver / Compass).
 # =============================================================================
 name: fcg
 
@@ -24,6 +24,11 @@ volumes:
   users-db-data:
   catalog-db-data:
   payments-db-data:
+  catalog-mongo-data:
+  prometheus-data:
+  grafana-data:
+  loki-data:
+  alloy-data:
 
 services:
   # ---------------------------------------------------------------- broker --
@@ -57,6 +62,65 @@ services:
       - "127.0.0.1:4317:4317"    # OTLP gRPC (para dotnet run local)
     restart: unless-stopped
 
+  # Fase 3 — métricas (Opção A): Prometheus raspa /metrics de Users e Catalog; Grafana desenha o dashboard.
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2d # ambiente de desenvolvimento: histórico curto basta
+      - --web.enable-lifecycle          # permite recarregar a config: curl -X POST localhost:9090/-/reload
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.compose.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-fcg_dev_pwd}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/fcg-apis.json
+    ports:
+      - "3000:3000"
+    volumes:
+      # Provisionamento como código: datasource e dashboard versionados no Git, nada configurado "na mão".
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    restart: unless-stopped
+
+  # Fase 3 — logs centralizados: Alloy coleta os logs dos containers e envia ao Loki; o Grafana consulta o Loki.
+  loki:
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/loki.yml"]
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:v1.22.0
+    user: "0" # lê o socket do Docker, que pertence ao root (só no ambiente de dev; no K8s usa a API do cluster)
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data",
+              "--disable-reporting", "/etc/alloy/config.alloy"]
+    ports:
+      - "12345:12345" # UI de depuração do Alloy
+    volumes:
+      - ./monitoring/alloy/config.compose.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on:
+      - loki
+    restart: unless-stopped
+
   # ------------------------------------------- um banco por microsserviço --
   users-db:
     image: postgres:17-alpine
@@ -87,6 +151,47 @@ services:
       - catalog-db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fcg_catalog -d fcg_catalog"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Fase 3 — persistência poliglota do catalog-api: MongoDB (avaliações) e Redis (cache distribuído).
+  catalog-mongo:
+    image: mongo:8.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${CATALOG_MONGO_ROOT_PASSWORD:-catalog_mongo_root_dev_pwd}
+      # Usuário de APLICAÇÃO (readWrite só em fcg_catalog), criado por mongo/catalog-mongo-init.js
+      MONGO_APP_DATABASE: fcg_catalog
+      MONGO_APP_USERNAME: fcg_catalog
+      MONGO_APP_PASSWORD: ${CATALOG_MONGO_PASSWORD:-catalog_mongo_dev_pwd}
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - catalog-mongo-data:/data/db
+      - ./mongo/catalog-mongo-init.js:/docker-entrypoint-initdb.d/10-catalog-app-user.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  catalog-redis:
+    image: redis:8.2-alpine
+    # Cache é descartável: sem persistência em disco (--save "" e sem AOF) e com teto de memória.
+    # allkeys-lru: cheio, o Redis descarta as chaves MENOS usadas em vez de recusar escritas.
+    command: >-
+      redis-server --requirepass "${CATALOG_REDIS_PASSWORD:-catalog_redis_dev_pwd}"
+      --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no
+    environment:
+      REDISCLI_AUTH: ${CATALOG_REDIS_PASSWORD:-catalog_redis_dev_pwd} # o healthcheck autentica sem expor a senha no comando
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -125,7 +230,7 @@ services:
       Jwt__Issuer: fcg-users-api
       Jwt__Audience: fcg
       # Chave privada de DESENVOLVIMENTO (pública neste repositório). Gere outra: scripts/generate-jwt-keys.sh
-      Jwt__PrivateKey: ${JWT_PRIVATE_KEY:-MIIEowIBAAKCAQEApbfE6JO9GmhGgGTmFwYeVzfw4HUGulsRCDIaVyLNQRvrWcoMfRFJ3828f2NxNUvddT0v0Ts+yVu4cE1rZQYBokujVukGOu+fc679ij+klTJWRptWtsIx6WRdS601LGOcNyWHijdeAaWxOcq5nrcFAP5fm3rxcJXI0YBwe+MHptZ12oQGbILD8W5tq65cK7Emz0WOnY3J7oIf4spGoyr0AAEAL9hPvT5aoIYST3bkXgePkXsCKRKdv4pa7Bb3lbWQ+b9sXdyffdynScGCLKvtN8AHAxjcQU+T9iKUeYrC0oMr8TayB5ftA2WVFGQZV0H27uJFXtHsjdC76D3QZZJaCwIDAQABAoIBACf6NzRsP5hZQ3jB3of7X+JmimN7l83pHii9/YC70ow8cgBNL8oUG6Az/58znCHhVWFtC1YMVs84ozvkUV4jns1KNfNHb8tT90FvG5b4V3nulMWfv8GDA4tsPN1+wW8d8JeVJCeBx9nZ4PEyKKlTOY/Nzb6yYABrAfEYbQpV8IicnDNA/tZc1GspGEINtrRNsYMBITwP3dGGfJWyLwbaADitfZ63lKeJd9YCxHXcXo2UE0beN8pzP6Y2HD2XQ4+L7vSuVbBxd+yfDh5Ed2mZZbUqnAvIvOMnfe2YMSO2PkAoqDyEKoLr4OE51Mq1g+XdiNLUNJj52dWZwXs2B9Zq3CECgYEA4aWRC6t2zlIgEY3Xx+YYHaG02Q8zQCyW75MJKcdkWub4n50/dkj0ZmEkea/VAeU5mv+bT7veQSPX91TtsYXkDep6JhI4xB3AMJeDndgSjN7CpJ/5Hewq66oRlRrqAlj9qRs7ZVL+KwQGPPAyZRAAGJjqdHH70bDYHNf5kgNfN0kCgYEAvAJ5gOa/bA2Exns0D6gjOUpHrZpA2+1PIC5aeW3g2DROIPdLK0We6LHZ1RuWSMaMuA9nkmt4qMDH8yf17O0kibBECblGhMcUCB0qh/f3VdBByxSDkwD4NVB4AD7eYVrOZv+fJh4rAXxdh81+5jFoKxTTdSDOaqrpSTJHPQxvIrMCgYEA22Mlhgocxfb1NPwLC1E8qzq44b20n7V6vs3fv94cRYGBw3aY6EGAVjYmx6VcXa5n9rqEX96R9hWKee/59nruQ1Vxk6htxsgCP3xgvEwDpTFEX9kl1aD0DhNZavYzBTtOzWcrtZUeh+YuxnrnFHmdDk1Gzxavtq3RQSH/haZ/ofkCgYBO0+LJzvW3gjuHVKTRY7fRD3naKfDDxU4Fuimo/A7n15ZicA0OSZSFD/y7Q2PRg54AlkTguTrP1nR/WOPdwNgu+r6sLQiKJ0YY2NG6TJdhXX4YfbNk8WUgRWrq/3ER9JbRzJ+XxdJWPySgCeMI9PIuDf9S/rxNMPe6/t+rkwkNzQKBgEyRVeMXX62gA7q31fRrCWau89T3S4SIdLr0dqzxvUzRUb0zFZ4pWSmwhDrh5OFe3DBo3vjoPu5MOJkVChKiQC38rSvdXq9dMBVnqrOh7fLTFWRhyykUJuYfkNenIVnc0xSLqe7xbAYDVaJdAPgsYvXwcnmeb1q+Wop1HvJt3T+8}
+      Jwt__PrivateKey: ${JWT_PRIVATE_KEY:-MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQClt8Tok70aaEaAZOYXBh5XN/DgdQa6WxEIMhpXIs1BG+tZygx9EUnfzbx/Y3E1S911PS/ROz7JW7hwTWtlBgGiS6NW6QY6759zrv2KP6SVMlZGm1a2wjHpZF1LrTUsY5w3JYeKN14BpbE5yrmetwUA/l+bevFwlcjRgHB74wem1nXahAZsgsPxbm2rrlwrsSbPRY6djcnugh/iykajKvQAAQAv2E+9PlqghhJPduReB4+RewIpEp2/ilrsFveVtZD5v2xd3J993KdJwYIsq+03wAcDGNxBT5P2IpR5isLSgyvxNrIHl+0DZZUUZBlXQfbu4kVe0eyN0LvoPdBlkloLAgMBAAECggEAJ/o3NGw/mFlDeMHeh/tf4maKY3uXzekeKL39gLvSjDxyAE0vyhQboDP/nzOcIeFVYW0LVgxWzzijO+RRXiOezUo180dvy1P3QW8blvhXee6UxZ+/wYMDi2w83X7Bbx3wl5UkJ4HH2dng8TIoqVM5j83NvrJgAGsB8RhtClXwiJycM0D+1lzUaykYQg22tE2xgwEhPA/d0YZ8lbIvBtoAOK19nreUp4l31gLEddxejZQTRt43ynM/pjYcPZdDj4vu9K5VsHF37J8OHkR3aZlltSqcC8i84yd97ZgxI7Y+QCioPIQqguvg4TnUyrWD5d2I0tQ0mPnZ1ZnBezYH1mrcIQKBgQDhpZELq3bOUiARjdfH5hgdobTZDzNALJbvkwkpx2Ra5vifnT92SPRmYSR5r9UB5Tma/5tPu95BI9f3VO2xheQN6nomEjjEHcAwl4Od2BKM3sKkn/kd7CrrqhGVGuoCWP2pGztlUv4rBAY88DJlEAAYmOp0cfvRsNgc1/mSA183SQKBgQC8AnmA5r9sDYTGezQPqCM5SketmkDb7U8gLlp5beDYNE4g90srRZ7osdnVG5ZIxoy4D2eSa3iowMfzJ/Xs7SSJsEQJuUaExxQIHSqH9/dV0EHLFIOTAPg1UHgAPt5hWs5m/58mHisBfF2HzX7mMWgrFNN1IM5qqulJMkc9DG8iswKBgQDbYyWGChzF9vU0/AsLUTyrOrjhvbSftXq+zd+/3hxFgYHDdpjoQYBWNibHpVxdrmf2uoRf3pH2FYp57/n2eu5DVXGTqG3GyAI/fGC8TAOlMURf2SXVoPQOE1lq9jMFO07NZyu1lR6H5i7GeucUeZ0OTUbPFq+2rdFBIf+Fpn+h+QKBgE7T4snO9beCO4dUpNFjt9EPedop8MPFTgW6Kaj8DufXlmJwDQ5JlIUP/LtDY9GDngCWROC5Os/WdH9Y493A2C76vqwtCIonRhjY0bpMl2Fdfhh9s2TxZSBFaur/cRH0ltHMn5fF0lY/JKAJ4wj08i4N/1L+vE0w97r+36uTCQ3NAoGATJFV4xdfraADurfV9GsJZq7z1PdLhIh0uvR2rPG9TNFRvTMVnilZKbCEOuHk4V7cMGje+Og+7kw4mRUKEqJALfytK91er10wFWeqs6Ht8tMVZGHLKRQm5h+Q16chWdzTFIup7vFsBgNVol0A+Cxi9fByeZ5vWr5ainUe8m3dP7w=}
       Seed__AdminEmail: ${ADMIN_EMAIL:-admin@fcg.local}
       Seed__AdminPassword: ${ADMIN_PASSWORD:-Admin@12345}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
@@ -155,12 +260,23 @@ services:
       Messaging__Queues__PaymentProcessed: catalog.payment-processed
       Seed__SampleGames: "true"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      # Fase 3 — MongoDB (avaliações) e Redis (cache). A API tolera os dois fora do ar (degrada, não cai).
+      ConnectionStrings__Mongo: "mongodb://fcg_catalog:${CATALOG_MONGO_PASSWORD:-catalog_mongo_dev_pwd}@catalog-mongo:27017/fcg_catalog"
+      ConnectionStrings__Redis: "catalog-redis:6379,password=${CATALOG_REDIS_PASSWORD:-catalog_redis_dev_pwd}"
+      Mongo__Database: fcg_catalog
+      Cache__GameTtlSeconds: "300"
+      Cache__GameListTtlSeconds: "60"
+      Cache__ReviewSummaryTtlSeconds: "120"
     ports:
       - "5002:8080"
     depends_on:
       catalog-db:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      catalog-mongo:
+        condition: service_healthy
+      catalog-redis:
         condition: service_healthy
     restart: unless-stopped
 

@@ -1,0 +1,11 @@
+# Carrega todo JSON de /var/lib/grafana/dashboards como dashboard (pasta "FCG" na UI).
+apiVersion: 1
+providers:
+  - name: fcg
+    folder: FCG
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false # dashboard é código: alterações vão para o Git, não para a UI
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

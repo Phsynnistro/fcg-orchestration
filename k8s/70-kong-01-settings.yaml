@@ -1,0 +1,48 @@
+# =============================================================================
+#  API Gateway (Kong) — configuração do PROCESSO Kong (ADR-0014).
+#  Não confunda com 70-kong-02: aquele traz rotas/plugins (o QUE o gateway faz); este traz como o Kong RODA.
+#  Cada chave vira variável de ambiente (envFrom). Convenção do Kong: KONG_<PARAMETRO> = parâmetro do kong.conf.
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kong-settings
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: kong
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: api-gateway
+    app.kubernetes.io/version: "3.9.5"
+data:
+  # DB-less: sem PostgreSQL para o Kong. A configuração inteira vem de um arquivo declarativo (o ConfigMap
+  # 70-kong-02 montado como volume). Cada réplica lê o mesmo arquivo → todas iguais, sem estado.
+  KONG_DATABASE: "off"
+  KONG_DECLARATIVE_CONFIG: "/kong/declarative/kong.yml"
+
+  # Proxy = a porta de ENTRADA do tráfego dos clientes.
+  KONG_PROXY_LISTEN: "0.0.0.0:8000"
+  # Admin API só em localhost DENTRO do pod: inacessível pela rede do cluster e de fora. Em DB-less ela é
+  # somente-leitura para rotas/serviços; serve para INSPECIONAR o que foi carregado:
+  #   kubectl -n fcg port-forward deploy/kong 8001:8001   →   curl localhost:8001/routes
+  KONG_ADMIN_LISTEN: "127.0.0.1:8001"
+  # Status listener: probes (/status, /status/ready) e métricas Prometheus (/metrics). Rede interna apenas.
+  KONG_STATUS_LISTEN: "0.0.0.0:8100"
+
+  # Logs em stdout/stderr: é o que o "kubectl logs" (e qualquer coletor de logs) lê.
+  KONG_PROXY_ACCESS_LOG: "/dev/stdout"
+  KONG_PROXY_ERROR_LOG: "/dev/stderr"
+  KONG_ADMIN_ACCESS_LOG: "/dev/stdout"
+  KONG_ADMIN_ERROR_LOG: "/dev/stderr"
+  KONG_LOG_LEVEL: "notice"
+
+  # Prefixo gravável (nginx.conf gerado, pid, sockets): o filesystem raiz do container é somente-leitura.
+  KONG_PREFIX: "/kong_prefix"
+  # 1 worker nginx por pod: suficiente para o laboratório; quem escala é o HPA (mais pods), não mais workers.
+  KONG_NGINX_WORKER_PROCESSES: "1"
+
+  # Cabeçalhos de resposta do Kong: mantém latência (X-Kong-Upstream-Latency / X-Kong-Proxy-Latency) e o
+  # X-Kong-Request-Id; OMITE "Server: kong/3.9.5" e "Via" (não anunciar produto/versão a um atacante).
+  KONG_HEADERS: "latency_tokens,X-Kong-Request-Id"
+
+  # Só os plugins usados em kong/kong.yml ficam carregados (menos código ativo = menos superfície).
+  KONG_PLUGINS: "jwt,rate-limiting,correlation-id,request-size-limiting,prometheus"

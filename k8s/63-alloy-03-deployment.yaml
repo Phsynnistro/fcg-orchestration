@@ -1,0 +1,88 @@
+# Grafana Alloy: coleta os logs de TODOS os pods do namespace fcg (APIs, Kong, bancos e a função serverless,
+# inclusive as réplicas que o KEDA cria e destrói) e envia ao Loki. Como lê pela API do Kubernetes, um único
+# Deployment basta; não precisa de DaemonSet nem de hostPath. Configuração: 63-alloy-02-config.yaml, gerado a
+# partir de monitoring/alloy/config.k8s.alloy.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alloy
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: alloy
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+  annotations:
+    kubernetes.io/change-cause: "grafana/alloy:v1.22.0 — coleta de logs para o Loki (Fase 3)"
+spec:
+  replicas: 1 # 2 réplicas sem o modo cluster do Alloy enviariam cada linha em dobro
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alloy
+        app.kubernetes.io/part-of: fcg
+        app.kubernetes.io/component: observability
+      annotations:
+        fcg.dev/description: "Lê os logs dos pods (API do Kubernetes) e envia ao Loki"
+    spec:
+      serviceAccountName: alloy # precisa do token: lê pods e pods/log pela API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 473 # usuário "alloy" da imagem oficial
+        runAsGroup: 473
+        fsGroup: 473
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: alloy
+          image: grafana/alloy:v1.22.0
+          args:
+            - run
+            - --server.http.listen-addr=0.0.0.0:12345
+            - --storage.path=/var/lib/alloy/data
+            - --disable-reporting
+            - /etc/alloy/config.alloy
+          ports:
+            - name: http
+              containerPort: 12345 # UI de depuração do Alloy (grafo dos componentes)
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 192Mi
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alloy
+              readOnly: true
+            - name: data # posições de leitura de cada stream (evita reenviar logs após restart do container)
+              mountPath: /var/lib/alloy/data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: alloy-config
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

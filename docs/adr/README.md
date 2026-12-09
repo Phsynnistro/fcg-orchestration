@@ -18,3 +18,8 @@ negativas). Decisões não são apagadas: quando mudam, um novo ADR **substitui*
 | [0011](0011-observabilidade-com-opentelemetry-e-jaeger.md) | Observabilidade com OpenTelemetry e Jaeger | Aceita |
 | [0012](0012-resiliencia.md) | Resiliência: retry, circuit breaker e timeouts | Aceita |
 | [0013](0013-repositorio-de-ambiente.md) | Orquestrador como repositório de ambiente | Aceita |
+| [0014](0014-api-gateway-kong-db-less.md) | API Gateway com Kong OSS em modo DB-less | Aceita |
+| [0016](0016-metricas-com-prometheus-e-grafana.md) | Métricas com Prometheus e Grafana (Opção A da Fase 3) | Aceita |
+| [0017](0017-mongodb-para-avaliacoes-de-jogos.md) | MongoDB para avaliações de jogos | Aceita |
+| [0018](0018-cache-distribuido-com-redis.md) | Cache distribuído com Redis (cache-aside) | Aceita |
+| [0019](0019-logs-centralizados-com-loki-e-alloy.md) | Logs centralizados com Loki e Grafana Alloy | Aceita |

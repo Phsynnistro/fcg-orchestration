@@ -1,0 +1,127 @@
+# =============================================================================
+#  API Gateway (Kong OSS 3.9, DB-less) — a ÚNICA porta de entrada da FCG (ADR-0014).
+#
+#  Sem estado: a configuração é um arquivo (ConfigMap kong-declarative-config) montado como volume, então
+#  réplicas são idênticas e descartáveis — o HPA (70-kong-05) pode criar e destruir pods à vontade.
+#
+#  Como uma mudança em kong/kong.yml chega aos pods?
+#  ConfigMap montado como volume é atualizado no disco, mas o Kong só lê o arquivo declarativo NA PARTIDA.
+#  Por isso o script kong-sync-config.sh grava o SHA-256 da configuração na anotação
+#  fcg.dev/kong-config-sha256 do TEMPLATE do pod: mudou a config → mudou o template → kubectl apply faz um
+#  rolling update (mesmo truque do "checksum/config" dos charts Helm). Sem a anotação, seria preciso lembrar
+#  de "kubectl rollout restart deployment/kong" — e alguém sempre esquece.
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kong
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: kong
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: api-gateway
+    app.kubernetes.io/version: "3.9.5"
+  annotations:
+    kubernetes.io/change-cause: "kong:3.9.5 — API Gateway DB-less com validação JWT RS256 (Fase 3)"
+    fcg.dev/repository: "https://github.com/Phsynnistro/fcg-orchestration"
+spec:
+  # Sem "replicas": o HPA decide (mínimo 2 → um pod pode cair sem derrubar a entrada do sistema).
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kong
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kong
+        app.kubernetes.io/part-of: fcg
+        app.kubernetes.io/component: api-gateway
+        app.kubernetes.io/version: "3.9.5"
+      annotations:
+        fcg.dev/description: "API Gateway: roteamento, validação de JWT e políticas de borda"
+        # Gerado por scripts/kong-sync-config.sh — NÃO edite à mão.
+        fcg.dev/kong-config-sha256: "4d4227889ccb068ee37d10f426cc4cf30cf6e3c1544d9ec2098e63271a59fa36"
+        # Descoberta pelo Prometheus (plugin prometheus do kong.yml → /metrics no status listener).
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8100"
+        prometheus.io/path: "/metrics"
+    spec:
+      automountServiceAccountToken: false # DB-less não fala com a API do Kubernetes (isso seria o Ingress Controller)
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001 # usuário "kong" da imagem oficial
+        runAsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kong
+          image: kong:3.9.5 # versão exata: "kong:latest" mudaria o gateway sem ninguém pedir
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: proxy
+              containerPort: 8000
+            - name: status
+              containerPort: 8100
+          envFrom:
+            - configMapRef:
+                name: kong-settings
+          # Espera as conexões em andamento terminarem antes de o processo receber SIGTERM.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["kong", "quit", "--wait=15"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /status
+              port: status
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /status
+              port: status
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # /status/ready só responde 200 depois que a configuração declarativa foi carregada nos workers.
+          readinessProbe:
+            httpGet:
+              path: /status/ready
+              port: status
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"] # escuta em 8000/8100 (> 1024): não precisa de NET_BIND_SERVICE
+          volumeMounts:
+            - name: declarative-config
+              mountPath: /kong/declarative
+              readOnly: true
+            - name: prefix
+              mountPath: /kong_prefix
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: declarative-config
+          configMap:
+            name: kong-declarative-config
+        - name: prefix
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
