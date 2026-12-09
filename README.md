@@ -1,11 +1,43 @@
-# FIAP Cloud Games — Orquestração (Tech Challenge Fase 2)
+# FIAP Cloud Games — Orquestração (Tech Challenge Fase 3)
 
-Repositório de **infraestrutura e orquestração** da FCG. Ele sobe a aplicação completa com Docker Compose,
-faz o deploy no Kubernetes local e concentra a documentação de arquitetura.
+Repositório de **infraestrutura e orquestração** da FCG e **guia central da entrega**. Ele sobe a aplicação completa
+com Docker Compose ou Kubernetes (Kind), versiona o **API Gateway** e a **stack de monitoramento**, e concentra a
+documentação de arquitetura e as decisões (ADRs).
 
 > 📐 Arquitetura: [`docs/arquitetura.md`](docs/arquitetura.md) · Decisões: [`docs/adr`](docs/adr) ·
 > Requisitos × implementação: [`docs/matriz-requisitos.md`](docs/matriz-requisitos.md) ·
-> Conceitos do curso × código: [`docs/mapa-do-curso.md`](docs/mapa-do-curso.md) · Vídeo: [`docs/roteiro-video.md`](docs/roteiro-video.md)
+> Conceitos do curso × código: [`docs/mapa-do-curso.md`](docs/mapa-do-curso.md) ·
+> Vídeo: [`docs/roteiro-video.md`](docs/roteiro-video.md) · Relatório: [`docs/relatorio-entrega.txt`](docs/relatorio-entrega.txt)
+
+## Fase 3 em 1 minuto
+
+| Requisito do enunciado | Solução escolhida | Onde está | Decisão |
+|---|---|---|---|
+| API Gateway como única entrada, validando JWT e roteando Users e Catalog | **Kong OSS 3.9 (DB-less)** com plugin `jwt` RS256; as APIs ficam `ClusterIP` e só o `kong-proxy` é exposto | [`kong/kong.yml`](kong/kong.yml), `k8s/70-kong-*` | [ADR-0014](docs/adr/0014-api-gateway-kong-db-less.md) |
+| NotificationsAPI como função serverless acionada pela fila | **Azure Functions (.NET 10 isolated) + gatilho RabbitMQ + KEDA (0 → N)**, IaC em **Terraform** | repositório [fcg-notifications-function](https://github.com/Phsynnistro/fcg-notifications-function) | [ADR-0015](docs/adr/0015-notificacoes-como-funcao-serverless.md) |
+| Observabilidade (escolher A ou B) | **Opção A — Prometheus + Grafana**, implantados por manifestos K8s; Users e Catalog expõem `/metrics` (OpenTelemetry) | `k8s/60-prometheus-*`, `k8s/61-grafana-*`, `monitoring/` | [ADR-0016](docs/adr/0016-metricas-com-prometheus-e-grafana.md) |
+| NoSQL com driver oficial | **MongoDB** (`MongoDB.Driver`) para as **avaliações de jogos** do CatalogAPI | `fcg-catalog-api`, `k8s/30-catalog-api-07-mongodb.yaml` | [ADR-0017](docs/adr/0017-mongodb-para-avaliacoes-de-jogos.md) |
+| Cache distribuído | **Redis** via `IDistributedCache` (StackExchange.Redis), cache-aside no catálogo e no resumo de avaliações | `fcg-catalog-api`, `k8s/30-catalog-api-08-redis.yaml` | [ADR-0018](docs/adr/0018-cache-distribuido-com-redis.md) |
+
+**Subir tudo no Kubernetes (caminho da demonstração), na ordem:**
+
+```bash
+kind create cluster --name fcg --config cluster/kind-config.yaml   # 1. cluster (mapeia o gateway em localhost:8000)
+./scripts/k8s-deploy.sh                                            # 2. build + load das imagens + kubectl apply -f k8s/
+cd ../fcg-notifications-function && TF_VAR_rabbitmq_password=fcg_dev_pwd ./scripts/deploy-kind.sh && cd -   # 3. KEDA + função (Terraform)
+./scripts/gateway-smoke.sh                                         # 4. prova o gateway: roteamento, 401, 429
+USERS_URL=http://localhost:8000 CATALOG_URL=http://localhost:8000 PAYMENTS_URL=http://localhost:8000 \
+  ./scripts/e2e-flow.sh                                            # 5. cadastro + compra PELO gateway (aciona a função)
+./scripts/k8s-port-forward.sh                                      # 6. Grafana :3000 (admin / fcg_dev_pwd), Prometheus :9090, Jaeger :16686
+```
+
+> **Máquina:** o ambiente completo (3 APIs × 2 réplicas, 3 PostgreSQL, MongoDB, Redis, RabbitMQ, Kong, Jaeger,
+> Prometheus, Grafana e o KEDA) precisa de **~10 GB livres para o Docker**. Em um PC de 8 GB o control-plane do Kind
+> reinicia em loop (testado). Nesse caso, reduza as APIs a 1 réplica (`kubectl -n fcg patch hpa <api> -p '{"spec":{"minReplicas":1}}'`)
+> e feche os demais programas antes de gravar.
+
+As seções abaixo detalham cada peça: Docker Compose (§1), fluxos (§2), Kubernetes (§3), **API Gateway**,
+**observabilidade, MongoDB e Redis**, e onde editar os manifestos (§4).
 
 ## Os 5 repositórios
 

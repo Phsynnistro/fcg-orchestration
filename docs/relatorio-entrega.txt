@@ -1,5 +1,5 @@
 ==============================================================================
- TECH CHALLENGE — FASE 2 — FIAP CLOUD GAMES (FCG)
+ TECH CHALLENGE — FASE 3 — FIAP CLOUD GAMES (FCG)
  Relatório de entrega
 ==============================================================================
 
@@ -7,23 +7,29 @@ Nome do grupo: <preencher>
 
 Participantes (nome — RM — usuário no Discord):
   - <nome> — <RM> — <@discord>
-  - <nome> — <RM> — <@discord>
 
-Link da documentação:
+Link da documentação (guia central):
   https://github.com/Phsynnistro/fcg-orchestration#readme
-  (arquitetura: docs/arquitetura.md · decisões: docs/adr/)
+  (arquitetura: docs/arquitetura.md · decisões: docs/adr/ · requisitos: docs/matriz-requisitos.md)
 
 Repositórios:
-  Orquestração ........ https://github.com/Phsynnistro/fcg-orchestration
-  UsersAPI ............ https://github.com/Phsynnistro/fcg-users-api
-  CatalogAPI .......... https://github.com/Phsynnistro/fcg-catalog-api
-  PaymentsAPI ......... https://github.com/Phsynnistro/fcg-payments-api
-  NotificationsAPI .... https://github.com/Phsynnistro/fcg-notifications-api
+  Orquestração (Kong, Prometheus, Grafana, K8s) ... https://github.com/Phsynnistro/fcg-orchestration
+  UsersAPI ......................................... https://github.com/Phsynnistro/fcg-users-api
+  CatalogAPI (MongoDB + Redis) ..................... https://github.com/Phsynnistro/fcg-catalog-api
+  PaymentsAPI ...................................... https://github.com/Phsynnistro/fcg-payments-api
+  Função serverless de notificações (NOVO) ......... https://github.com/Phsynnistro/fcg-notifications-function
 
 Vídeo de demonstração (até 20 min):
   <link do YouTube — visibilidade "Não listado">
 
-Stack: .NET 10 · ASP.NET Core Minimal APIs · EF Core 10 + PostgreSQL 17 · OpenTelemetry + Jaeger ·
-       RabbitMQ 4.1 + MassTransit 8.5 (Outbox/Inbox) · Docker multi-stage ·
-       Kubernetes (Kind/Minikube/Docker Desktop)
+Escolhas da Fase 3:
+  API Gateway ....... Kong OSS 3.9 (DB-less) em Kubernetes, plugin jwt RS256 (ADR-0014)
+  Serverless ........ Azure Functions .NET 10 isolated + gatilho RabbitMQ + KEDA 0→N, IaC Terraform (ADR-0015)
+  Observabilidade ... Opção A: Prometheus + Grafana via manifestos Kubernetes (ADR-0016)
+  NoSQL ............. MongoDB (MongoDB.Driver) — avaliações de jogos (ADR-0017)
+  Cache ............. Redis via IDistributedCache / StackExchange.Redis (ADR-0018)
+
+Stack: .NET 10 · ASP.NET Core · EF Core 10 + PostgreSQL 17 · MongoDB · Redis · RabbitMQ 4 + MassTransit
+       (Outbox/Inbox) · Kong · Azure Functions + KEDA · Terraform · OpenTelemetry · Prometheus · Grafana ·
+       Jaeger · Docker multi-stage · Kubernetes (Kind)
 ==============================================================================
