@@ -1,8 +1,14 @@
-# Arquitetura — FIAP Cloud Games (Fase 2)
+# Arquitetura — FIAP Cloud Games (Fases 2 e 3)
 
 > Do monólito a quatro microsserviços orientados a eventos, cada um com repositório, banco,
 > imagem e ciclo de vida próprios. Este documento explica **o quê** e, principalmente, **por quê**.
 > As decisões individuais estão registradas como ADRs em [`docs/adr`](adr).
+>
+> **Fase 3:** toda requisição externa entra pelo **Kong** (valida o JWT e roteia; ADR-0014); o serviço de
+> notificações virou **função serverless** (Azure Functions isolated + gatilho RabbitMQ, escalada de 0 a N pelo
+> KEDA, filas `notifications-fn.*` com DLQ; [ADR-0015](adr/0015-notificacoes-como-funcao-serverless.md));
+> o Catalog ganhou **MongoDB** (avaliações) e **Redis** (cache); e a observabilidade passou a ter
+> **Prometheus + Grafana** (métricas) e **Loki + Alloy** (logs), além do Jaeger (traces).
 
 ## 1. Visão geral
 
@@ -11,24 +17,37 @@ flowchart LR
     client([Cliente / Front-end])
 
     subgraph cluster [Kubernetes · namespace fcg]
-        users[UsersAPI<br/>identidade · JWT]
-        catalog[CatalogAPI<br/>jogos · pedidos · biblioteca]
-        payments[PaymentsAPI<br/>pagamentos simulados]
-        notifications[NotificationsAPI<br/>e-mails simulados]
+        kong[[Kong API Gateway<br/>valida JWT · roteia]]
 
-        usersdb[(users-db)]
-        catalogdb[(catalog-db)]
-        paymentsdb[(payments-db)]
+        users[UsersAPI<br/>identidade · JWT]
+        catalog[CatalogAPI<br/>jogos · pedidos · biblioteca · avaliações]
+        payments[PaymentsAPI<br/>pagamentos simulados]
+        notifications[Notifications Function<br/>Azure Functions + KEDA, 0→N]
+
+        usersdb[(users-db<br/>PostgreSQL)]
+        catalogdb[(catalog-db<br/>PostgreSQL)]
+        paymentsdb[(payments-db<br/>PostgreSQL)]
+        mongo[(MongoDB<br/>avaliações)]
+        redis[(Redis<br/>cache)]
         rabbit{{RabbitMQ}}
-        jaeger[(Jaeger<br/>traces)]
+
+        subgraph obs [Observabilidade]
+            jaeger[(Jaeger<br/>traces)]
+            prometheus[(Prometheus<br/>métricas)]
+            loki[(Loki + Alloy<br/>logs)]
+            grafana[Grafana<br/>dashboards]
+        end
     end
 
-    client -->|HTTP + JWT| users
-    client -->|HTTP + JWT| catalog
-    client -->|HTTP + JWT| payments
+    client -->|HTTP + JWT| kong
+    kong --> users
+    kong --> catalog
+    kong --> payments
 
     users --- usersdb
     catalog --- catalogdb
+    catalog --- mongo
+    catalog --- redis
     payments --- paymentsdb
 
     users -- UserCreatedEvent --> rabbit
@@ -39,9 +58,12 @@ flowchart LR
     rabbit -- PaymentProcessedEvent --> catalog
     rabbit -- PaymentProcessedEvent --> notifications
 
-    catalog -. JWKS: http://users-api/.well-known/jwks.json .-> users
+    catalog -. JWKS .-> users
     payments -. JWKS .-> users
     users & catalog & payments & notifications -. OTLP .-> jaeger
+    prometheus -. scrape /metrics .-> users & catalog
+    grafana --- prometheus
+    grafana --- loki
 ```
 
 | Serviço | Responsabilidade | Dados próprios | Publica | Consome |
@@ -49,7 +71,7 @@ flowchart LR
 | **UsersAPI** | Cadastro, autenticação (emissão de JWT), autorização | `Users` | `UserCreatedEvent` | — |
 | **CatalogAPI** | CRUD de jogos, início e conclusão da compra, biblioteca | `Games`, `Orders`, `LibraryItems` | `OrderPlacedEvent` | `PaymentProcessedEvent` |
 | **PaymentsAPI** | Processar (simular) pagamento | `Payments` | `PaymentProcessedEvent` | `OrderPlacedEvent` |
-| **NotificationsAPI** | Enviar (simular) e-mails | — (stateless) | — | `UserCreatedEvent`, `PaymentProcessedEvent` |
+| **Notifications Function** | Enviar (simular) e-mails | — (stateless) | — | `UserCreatedEvent`, `PaymentProcessedEvent` |
 
 A única chamada HTTP entre serviços é a obtenção da **chave pública** de assinatura (JWKS), feita
 pelo nome do Service do Kubernetes (`http://users-api:80`), protegida por retry/circuit breaker e cacheada.
@@ -64,14 +86,14 @@ sequenceDiagram
     participant API as UsersAPI
     participant DB as users-db
     participant MQ as RabbitMQ
-    participant N as NotificationsAPI
+    participant N as Notifications Function
 
     U->>API: POST /api/users
     API->>DB: BEGIN · INSERT Users · INSERT OutboxMessage(UserCreatedEvent) · COMMIT
     API-->>U: 201 Created
     Note over API,DB: Outbox: usuário e evento gravados na MESMA transação
     API->>MQ: entrega assíncrona do outbox (exchange fcg.user-created)
-    MQ->>N: fila notifications.user-created
+    MQ->>N: fila notifications-fn.user-created
     N->>N: e-mail de boas-vindas (log)
 ```
 
@@ -86,7 +108,7 @@ sequenceDiagram
     participant MQ as RabbitMQ
     participant P as PaymentsAPI
     participant PDB as payments-db
-    participant N as NotificationsAPI
+    participant N as Notifications Function
 
     U->>C: POST /api/orders {gameId} (JWT)
     C->>CDB: INSERT Order(Pending) + OutboxMessage(OrderPlacedEvent)
@@ -99,7 +121,7 @@ sequenceDiagram
         MQ->>C: catalog.payment-processed
         C->>CDB: Order → Approved/Rejected · (+ LibraryItem se aprovado)
     and
-        MQ->>N: notifications.payment-processed
+        MQ->>N: notifications-fn.payment-processed
         N->>N: se Approved → e-mail de confirmação
     end
     U->>C: GET /api/orders/{id} → Approved
@@ -128,10 +150,10 @@ flowchart LR
         e3[fcg.payment-processed]
     end
     subgraph queues [Filas · 1 por serviço consumidor]
-        q1[notifications.user-created]
+        q1[notifications-fn.user-created]
         q2[payments.order-placed]
         q3[catalog.payment-processed]
-        q4[notifications.payment-processed]
+        q4[notifications-fn.payment-processed]
     end
     e1 --> q1
     e2 --> q2
@@ -195,7 +217,7 @@ flowchart LR
         d --> e[(INSERT Payments)]
         d --> f[publish fcg.payment-processed]
         f --> g[catalog-api<br/>consume PaymentProcessed]
-        f --> h[notifications-api<br/>consume PaymentProcessed]
+        f --> h[notifications-function<br/>consume PaymentProcessed]
     end
 ```
 

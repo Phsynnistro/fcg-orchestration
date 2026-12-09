@@ -3,7 +3,7 @@
 $forwards = @(
     @{ Svc = 'kong-proxy'; Map = '8000:80' },  # API Gateway: a porta de entrada "oficial"
     @{ Svc = 'users-api'; Map = '5001:80' }, @{ Svc = 'catalog-api'; Map = '5002:80' },
-    @{ Svc = 'payments-api'; Map = '5003:80' }, @{ Svc = 'notifications-api'; Map = '5004:80' },
+    @{ Svc = 'payments-api'; Map = '5003:80' },
     @{ Svc = 'rabbitmq'; Map = '15672:15672' }, @{ Svc = 'jaeger'; Map = '16686:16686' },
     @{ Svc = 'prometheus'; Map = '9090:9090' }, @{ Svc = 'grafana'; Map = '3000:3000' }
 )

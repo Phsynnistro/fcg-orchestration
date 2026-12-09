@@ -47,7 +47,7 @@ As seções abaixo detalham cada peça: Docker Compose (§1), fluxos (§2), Kube
 | [fcg-users-api](https://github.com/Phsynnistro/fcg-users-api) | Cadastro, login (JWT RS256), autorização · publica `UserCreatedEvent` | 5001 |
 | [fcg-catalog-api](https://github.com/Phsynnistro/fcg-catalog-api) | CRUD de jogos, compra, biblioteca · publica `OrderPlacedEvent`, consome `PaymentProcessedEvent` | 5002 |
 | [fcg-payments-api](https://github.com/Phsynnistro/fcg-payments-api) | Pagamento simulado · consome `OrderPlacedEvent`, publica `PaymentProcessedEvent` | 5003 |
-| [fcg-notifications-api](https://github.com/Phsynnistro/fcg-notifications-api) | E-mails simulados · consome `UserCreatedEvent` e `PaymentProcessedEvent` | 5004 |
+| [fcg-notifications-function](https://github.com/Phsynnistro/fcg-notifications-function) | **Função serverless** (Azure Functions + KEDA, escala 0→N) · e-mails simulados a partir de `UserCreatedEvent` e `PaymentProcessedEvent` · [ADR-0015](docs/adr/0015-notificacoes-como-funcao-serverless.md) | 5004 (compose) |
 
 **Os repositórios precisam estar lado a lado** (o compose e os scripts usam caminhos relativos):
 
@@ -57,7 +57,7 @@ fcg/
 ├── fcg-users-api/
 ├── fcg-catalog-api/
 ├── fcg-payments-api/
-└── fcg-notifications-api/
+└── fcg-notifications-function/
 ```
 
 ```bash
@@ -94,7 +94,7 @@ Não é preciso `.env`: o compose traz defaults de **desenvolvimento**. Para sob
 | UsersAPI (Scalar/OpenAPI) | http://localhost:5001/scalar |
 | CatalogAPI | http://localhost:5002/scalar |
 | PaymentsAPI | http://localhost:5003/scalar |
-| NotificationsAPI (health) | http://localhost:5004/health |
+| Função de notificações (host) | http://localhost:5004/ |
 | RabbitMQ Management | http://localhost:15672 (`fcg` / `fcg_dev_pwd`) |
 | **Jaeger (traces)** | http://localhost:16686 |
 | **Grafana (métricas — Fase 3)** | http://localhost:3000 (`admin` / `fcg_dev_pwd`) → dashboard **FCG • APIs** |
@@ -115,7 +115,7 @@ O script executa e valida: **(A)** cadastro → e-mail de boas-vindas; **(B)** c
 **(C)** compra recusada (jogo acima do limite simulado de R$ 300); **(D)** compra duplicada (409) e autorização por
 papel (403 para usuário comum, 201 para Admin). Para demonstração manual: [`requests/fcg.http`](requests/fcg.http).
 
-- E-mails simulados: `docker compose logs -f notifications-api`
+- E-mails simulados: `docker compose logs -f notifications-function`
 - Trace da compra: Jaeger → Service `catalog-api` → Operation `POST /api/orders`
 - Administrador criado no startup: `admin@fcg.local` / `Admin@12345`
 
@@ -134,9 +134,9 @@ minikube start --memory=6g --cpus=4                       # Minikube
 O cluster local precisa enxergar as imagens `fcg/*:1.0.0`:
 
 ```bash
-for s in users catalog payments notifications; do docker build -t fcg/$s-api:1.0.0 ../fcg-$s-api; done
-# Kind:     for s in users catalog payments notifications; do kind load docker-image fcg/$s-api:1.0.0 --name fcg; done
-# Minikube: for s in users catalog payments notifications; do minikube image load fcg/$s-api:1.0.0; done
+for s in users catalog payments; do docker build -t fcg/$s-api:1.0.0 ../fcg-$s-api; done
+# Kind:     for s in users catalog payments; do kind load docker-image fcg/$s-api:1.0.0 --name fcg; done
+# Minikube: for s in users catalog payments; do minikube image load fcg/$s-api:1.0.0; done
 # Docker Desktop: nada a fazer (mesmo daemon Docker)
 ```
 
@@ -157,23 +157,31 @@ O prefixo numérico define a ordem de aplicação:
 | `10–14` | RabbitMQ: ConfigMap (arquivo de conf), Secret, PVC, Deployment, Service |
 | `15–16` | Jaeger: Deployment, Service |
 | `70` | API Gateway Kong: ConfigMaps (processo e `kong.yml`), Deployment, Service NodePort, HPA |
-| `20`/`30`/`40`/`50` | Users / Catalog / Payments / Notifications: ConfigMap, Secrets, banco (PVC + Deployment + Service), Deployment, Service, HPA |
+| `20`/`30`/`40` | Users / Catalog / Payments: ConfigMap, Secrets, banco (PVC + Deployment + Service), Deployment, Service, HPA |
 | `30-…-07` / `30-…-08` | Fase 3 — MongoDB (init do usuário de aplicação, PVC, Deployment, Service) e Redis do Catalog |
 | `60` | Fase 3 — Prometheus: RBAC de descoberta, ConfigMap (scrape por anotações), Deployment, Service |
 | `61` | Fase 3 — Grafana: Secret do admin, provisionamento e dashboard (ConfigMaps gerados), Deployment, Service |
 | `62`/`63` | Fase 3 — Logs: Loki (ConfigMap gerado, Deployment, Service) e Grafana Alloy (RBAC de leitura de `pods/log`, ConfigMap gerado, Deployment) |
 
-Resultado esperado: 4 APIs × 2 réplicas (mínimo do HPA), 3 PostgreSQL, MongoDB, Redis, RabbitMQ, Jaeger,
+Resultado esperado: 3 APIs × 2 réplicas (mínimo do HPA), 3 PostgreSQL, MongoDB, Redis, RabbitMQ, Jaeger,
 Prometheus, Grafana, Loki e Alloy — todos `Running`.
 
 Atalho que faz build, carga das imagens, apply e espera os rollouts: `./scripts/k8s-deploy.sh` (ou `pwsh ./scripts/k8s-deploy.ps1`).
 
+**Notificações (Fase 3):** não estão em `k8s/`. A função tem repositório e Terraform próprios (requisito do desafio):
+instala o KEDA, declara as filas `notifications-fn.*` com DLQ e cria o Deployment com **0 réplicas**, que o KEDA
+escala conforme o tamanho das filas ([ADR-0015](docs/adr/0015-notificacoes-como-funcao-serverless.md)).
+
+```bash
+cd ../fcg-notifications-function && TF_VAR_rabbitmq_password=fcg_dev_pwd ./scripts/deploy-kind.sh
+```
+
 ### 3.4 Acessar e testar no cluster
 
 ```bash
-./scripts/k8s-port-forward.sh      # mesmas portas do compose (5001–5004, 15672, 16686, 9090, 3000)
+./scripts/k8s-port-forward.sh      # mesmas portas do compose (5001–5003, 15672, 16686, 9090, 3000)
 ./scripts/e2e-flow.sh              # em outro terminal
-kubectl -n fcg logs -l app.kubernetes.io/name=notifications-api --tail=80
+kubectl -n fcg logs -l app.kubernetes.io/name=notifications-function --tail=80   # vazio se a função estiver em 0 réplicas
 ```
 
 ### 3.5 HPA com métricas reais (opcional)
@@ -374,7 +382,7 @@ O mesmo scan roda no CI de cada serviço e falha o pipeline se encontrar algo co
 
 ```
 fcg-orchestration/
-├── docker-compose.yml        ambiente completo (4 APIs + RabbitMQ + 3 PostgreSQL + MongoDB + Redis + Jaeger + Prometheus + Grafana)
+├── docker-compose.yml        ambiente completo (3 APIs + função de notificações + RabbitMQ + 3 PostgreSQL + MongoDB + Redis + Jaeger + Prometheus + Grafana)
 ├── .env.example              sobrescritas opcionais (o compose já tem defaults)
 ├── rabbitmq/20-fcg.conf      configuração do broker (mesmo conteúdo do ConfigMap)
 ├── kong/kong.yml             configuração declarativa do API Gateway (rotas, JWT, plugins)
