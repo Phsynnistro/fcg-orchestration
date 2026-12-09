@@ -65,16 +65,26 @@ spec:
             limits:
               cpu: 500m
               memory: 512Mi
+          # startupProbe: o initdb do primeiro boot pode passar de 1 min em máquina lenta. Sem ela, a liveness
+          # matava o Postgres NO MEIO do initdb e o volume ficava com um cluster incompleto (sem o banco da
+          # aplicação nem a regra do pg_hba.conf), quebrando a API até apagar o PVC. Até 5 min para subir.
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             exec:
               command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
             periodSeconds: 5
+            timeoutSeconds: 5
             failureThreshold: 6
           livenessProbe:
             exec:
               command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
-            initialDelaySeconds: 30
             periodSeconds: 15
+            timeoutSeconds: 5
             failureThreshold: 4
           volumeMounts:
             - name: data

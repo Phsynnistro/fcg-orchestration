@@ -54,17 +54,27 @@ spec:
             limits:
               cpu: 500m
               memory: 512Mi
+          # startupProbe: no primeiro boot o Grafana roda centenas de migrations no SQLite (minutos em máquina
+          # lenta). Sem ela, a liveness o reiniciava no meio das migrations, em loop (CrashLoopBackOff).
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /api/health
               port: http
             periodSeconds: 10
+            timeoutSeconds: 5
           livenessProbe:
             httpGet:
               path: /api/health
               port: http
-            initialDelaySeconds: 30
             periodSeconds: 20
+            timeoutSeconds: 5
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
