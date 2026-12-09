@@ -15,7 +15,7 @@ documentação de arquitetura e as decisões (ADRs).
 |---|---|---|---|
 | API Gateway como única entrada, validando JWT e roteando Users e Catalog | **Kong OSS 3.9 (DB-less)** com plugin `jwt` RS256; as APIs ficam `ClusterIP` e só o `kong-proxy` é exposto | [`kong/kong.yml`](kong/kong.yml), `k8s/70-kong-*` | [ADR-0014](docs/adr/0014-api-gateway-kong-db-less.md) |
 | NotificationsAPI como função serverless acionada pela fila | **Azure Functions (.NET 10 isolated) + gatilho RabbitMQ + KEDA (0 → N)**, IaC em **Terraform** | repositório [fcg-notifications-function](https://github.com/Phsynnistro/fcg-notifications-function) | [ADR-0015](docs/adr/0015-notificacoes-como-funcao-serverless.md) |
-| Observabilidade (escolher A ou B) | **Opção A — Prometheus + Grafana**, implantados por manifestos K8s; Users e Catalog expõem `/metrics` (OpenTelemetry) | `k8s/60-prometheus-*`, `k8s/61-grafana-*`, `monitoring/` | [ADR-0016](docs/adr/0016-metricas-com-prometheus-e-grafana.md) |
+| Observabilidade (escolher A ou B) | **Opção A — Prometheus + Grafana**, implantados por manifestos K8s; Users e Catalog expõem `/metrics` (OpenTelemetry). Logs de todos os pods (inclusive da função) no **Loki**, coletados pelo **Grafana Alloy** e consultados no mesmo Grafana; traces no Jaeger | `k8s/60-prometheus-*`, `k8s/61-grafana-*`, `k8s/62-loki-*`, `k8s/63-alloy-*`, `monitoring/` | [ADR-0016](docs/adr/0016-metricas-com-prometheus-e-grafana.md), [ADR-0019](docs/adr/0019-logs-centralizados-com-loki-e-alloy.md) |
 | NoSQL com driver oficial | **MongoDB** (`MongoDB.Driver`) para as **avaliações de jogos** do CatalogAPI | `fcg-catalog-api`, `k8s/30-catalog-api-07-mongodb.yaml` | [ADR-0017](docs/adr/0017-mongodb-para-avaliacoes-de-jogos.md) |
 | Cache distribuído | **Redis** via `IDistributedCache` (StackExchange.Redis), cache-aside no catálogo e no resumo de avaliações | `fcg-catalog-api`, `k8s/30-catalog-api-08-redis.yaml` | [ADR-0018](docs/adr/0018-cache-distribuido-com-redis.md) |
 
@@ -32,7 +32,7 @@ USERS_URL=http://localhost:8000 CATALOG_URL=http://localhost:8000 PAYMENTS_URL=h
 ```
 
 > **Máquina:** o ambiente completo (3 APIs × 2 réplicas, 3 PostgreSQL, MongoDB, Redis, RabbitMQ, Kong, Jaeger,
-> Prometheus, Grafana e o KEDA) precisa de **~10 GB livres para o Docker**. Em um PC de 8 GB o control-plane do Kind
+> Prometheus, Grafana, Loki, Alloy e o KEDA) precisa de **~10 GB livres para o Docker**. Em um PC de 8 GB o control-plane do Kind
 > reinicia em loop (testado). Nesse caso, reduza as APIs a 1 réplica (`kubectl -n fcg patch hpa <api> -p '{"spec":{"minReplicas":1}}'`)
 > e feche os demais programas antes de gravar.
 
@@ -161,9 +161,10 @@ O prefixo numérico define a ordem de aplicação:
 | `30-…-07` / `30-…-08` | Fase 3 — MongoDB (init do usuário de aplicação, PVC, Deployment, Service) e Redis do Catalog |
 | `60` | Fase 3 — Prometheus: RBAC de descoberta, ConfigMap (scrape por anotações), Deployment, Service |
 | `61` | Fase 3 — Grafana: Secret do admin, provisionamento e dashboard (ConfigMaps gerados), Deployment, Service |
+| `62`/`63` | Fase 3 — Logs: Loki (ConfigMap gerado, Deployment, Service) e Grafana Alloy (RBAC de leitura de `pods/log`, ConfigMap gerado, Deployment) |
 
 Resultado esperado: 4 APIs × 2 réplicas (mínimo do HPA), 3 PostgreSQL, MongoDB, Redis, RabbitMQ, Jaeger,
-Prometheus e Grafana — todos `Running`.
+Prometheus, Grafana, Loki e Alloy — todos `Running`.
 
 Atalho que faz build, carga das imagens, apply e espera os rollouts: `./scripts/k8s-deploy.sh` (ou `pwsh ./scripts/k8s-deploy.ps1`).
 
@@ -263,6 +264,22 @@ histogram_quantile(0.95, sum by (le, service) (rate(http_server_request_duration
 
 > Alterou o dashboard ou o provisionamento em `monitoring/grafana/`? Rode `./scripts/monitoring-sync-dashboards.sh`
 > para regenerar os ConfigMaps (o CI roda `--check`).
+
+### Logs centralizados: Loki + Grafana Alloy
+
+O terceiro pilar, ao lado das métricas (Prometheus) e dos traces (Jaeger). O **Alloy** lê o stdout de todos os pods
+do namespace `fcg` pela API do Kubernetes e envia ao **Loki**; o Grafana consulta os dois. Assim os logs da
+**função serverless** continuam pesquisáveis mesmo depois que o KEDA volta a zero réplicas e os pods somem.
+Decisão: [ADR-0019](docs/adr/0019-logs-centralizados-com-loki-e-alloy.md).
+
+Grafana → **Explore** → datasource **Loki**:
+
+```logql
+{app="notifications-function"}                                  # tudo o que a função escreveu
+{app="notifications-function"} |~ "E-MAIL ENVIADO|Para:|Assunto:" # só os e-mails simulados
+{app=~"users-api|catalog-api"} |~ "^(fail|crit):"              # erros das APIs (formato simple do console)
+sum by (app) (count_over_time({namespace="fcg"}[1m]))           # volume de log por serviço
+```
 
 ### Persistência poliglota no CatalogAPI
 

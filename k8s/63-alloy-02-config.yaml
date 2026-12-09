@@ -1,0 +1,55 @@
+# GERADO por scripts/monitoring-sync-dashboards.sh a partir de monitoring/alloy/config.k8s.alloy — não edite à mão.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alloy-config
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: alloy
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+data:
+  config.alloy: |
+    // Grafana Alloy (sucessor do Promtail, que chegou ao fim de vida): coleta os logs dos pods do namespace fcg
+    // e envia ao Loki. Lê os logs pela API do Kubernetes (loki.source.kubernetes), sem montar diretórios do nó:
+    // basta um Deployment com RBAC de leitura de pods/log, e não um DaemonSet privilegiado.
+    
+    discovery.kubernetes "pods" {
+      role = "pod"
+      namespaces {
+        names = ["fcg"]
+      }
+    }
+    
+    // Labels que viram índice no Loki. Poucos e de baixa cardinalidade (nunca ids de usuário/pedido).
+    discovery.relabel "pods" {
+      targets = discovery.kubernetes.pods.targets
+    
+      rule {
+        source_labels = ["__meta_kubernetes_namespace"]
+        target_label  = "namespace"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+        target_label  = "app"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_name"]
+        target_label  = "pod"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_container_name"]
+        target_label  = "container"
+      }
+    }
+    
+    loki.source.kubernetes "pods" {
+      targets    = discovery.relabel.pods.output
+      forward_to = [loki.write.local.receiver]
+    }
+    
+    loki.write "local" {
+      endpoint {
+        url = "http://loki:3100/loki/api/v1/push"
+      }
+    }

@@ -1,0 +1,44 @@
+# Fase 3 — Logs: Grafana Alloy (coletor). Lê os logs dos pods pela API do Kubernetes, então precisa de
+# permissão de leitura de pods e de pods/log. Mínimo necessário: só leitura e só no namespace fcg
+# (Role, não ClusterRole) — o mesmo princípio do RBAC do Prometheus (60-prometheus-01-rbac.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alloy
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: alloy
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: alloy-logs
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: alloy
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: alloy-logs
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: alloy
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: fcg
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: alloy-logs
