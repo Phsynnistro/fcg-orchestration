@@ -163,7 +163,7 @@ O prefixo numérico define a ordem de aplicação:
 | `61` | Fase 3 — Grafana: Secret do admin, provisionamento e dashboard (ConfigMaps gerados), Deployment, Service |
 | `62`/`63` | Fase 3 — Logs: Loki (ConfigMap gerado, Deployment, Service) e Grafana Alloy (RBAC de leitura de `pods/log`, ConfigMap gerado, Deployment) |
 
-Resultado esperado: 4 APIs × 2 réplicas (mínimo do HPA), 3 PostgreSQL, MongoDB, Redis, RabbitMQ, Jaeger,
+Resultado esperado: 3 APIs × 2 réplicas (mínimo do HPA), 3 PostgreSQL, MongoDB, Redis, RabbitMQ, Jaeger,
 Prometheus, Grafana, Loki e Alloy — todos `Running`.
 
 Atalho que faz build, carga das imagens, apply e espera os rollouts: `./scripts/k8s-deploy.sh` (ou `pwsh ./scripts/k8s-deploy.ps1`).
@@ -382,7 +382,7 @@ O mesmo scan roda no CI de cada serviço e falha o pipeline se encontrar algo co
 
 ```
 fcg-orchestration/
-├── docker-compose.yml        ambiente completo (4 APIs + RabbitMQ + 3 PostgreSQL + MongoDB + Redis + Jaeger + Prometheus + Grafana)
+├── docker-compose.yml        ambiente completo (3 APIs + função de notificações + RabbitMQ + 3 PostgreSQL + MongoDB + Redis + Jaeger + Prometheus + Grafana)
 ├── .env.example              sobrescritas opcionais (o compose já tem defaults)
 ├── rabbitmq/20-fcg.conf      configuração do broker (mesmo conteúdo do ConfigMap)
 ├── kong/kong.yml             configuração declarativa do API Gateway (rotas, JWT, plugins)

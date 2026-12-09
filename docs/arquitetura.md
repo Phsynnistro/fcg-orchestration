@@ -1,13 +1,14 @@
-# Arquitetura — FIAP Cloud Games (Fase 2)
+# Arquitetura — FIAP Cloud Games (Fases 2 e 3)
 
 > Do monólito a quatro microsserviços orientados a eventos, cada um com repositório, banco,
 > imagem e ciclo de vida próprios. Este documento explica **o quê** e, principalmente, **por quê**.
 > As decisões individuais estão registradas como ADRs em [`docs/adr`](adr).
 >
-> **Fase 3:** o serviço de notificações deixou de ser um container 24/7 e virou uma função serverless
-> (Azure Functions isolated + gatilho RabbitMQ, escalada de 0 a N pelo KEDA), consumindo as filas
-> `notifications-fn.*` com DLQ. Detalhes em [ADR-0015](adr/0015-notificacoes-como-funcao-serverless.md)
-> e no repositório `fcg-notifications-function`.
+> **Fase 3:** toda requisição externa entra pelo **Kong** (valida o JWT e roteia; ADR-0014); o serviço de
+> notificações virou **função serverless** (Azure Functions isolated + gatilho RabbitMQ, escalada de 0 a N pelo
+> KEDA, filas `notifications-fn.*` com DLQ; [ADR-0015](adr/0015-notificacoes-como-funcao-serverless.md));
+> o Catalog ganhou **MongoDB** (avaliações) e **Redis** (cache); e a observabilidade passou a ter
+> **Prometheus + Grafana** (métricas) e **Loki + Alloy** (logs), além do Jaeger (traces).
 
 ## 1. Visão geral
 
@@ -16,24 +17,37 @@ flowchart LR
     client([Cliente / Front-end])
 
     subgraph cluster [Kubernetes · namespace fcg]
+        kong[[Kong API Gateway<br/>valida JWT · roteia]]
+
         users[UsersAPI<br/>identidade · JWT]
-        catalog[CatalogAPI<br/>jogos · pedidos · biblioteca]
+        catalog[CatalogAPI<br/>jogos · pedidos · biblioteca · avaliações]
         payments[PaymentsAPI<br/>pagamentos simulados]
         notifications[Notifications Function<br/>Azure Functions + KEDA, 0→N]
 
-        usersdb[(users-db)]
-        catalogdb[(catalog-db)]
-        paymentsdb[(payments-db)]
+        usersdb[(users-db<br/>PostgreSQL)]
+        catalogdb[(catalog-db<br/>PostgreSQL)]
+        paymentsdb[(payments-db<br/>PostgreSQL)]
+        mongo[(MongoDB<br/>avaliações)]
+        redis[(Redis<br/>cache)]
         rabbit{{RabbitMQ}}
-        jaeger[(Jaeger<br/>traces)]
+
+        subgraph obs [Observabilidade]
+            jaeger[(Jaeger<br/>traces)]
+            prometheus[(Prometheus<br/>métricas)]
+            loki[(Loki + Alloy<br/>logs)]
+            grafana[Grafana<br/>dashboards]
+        end
     end
 
-    client -->|HTTP + JWT| users
-    client -->|HTTP + JWT| catalog
-    client -->|HTTP + JWT| payments
+    client -->|HTTP + JWT| kong
+    kong --> users
+    kong --> catalog
+    kong --> payments
 
     users --- usersdb
     catalog --- catalogdb
+    catalog --- mongo
+    catalog --- redis
     payments --- paymentsdb
 
     users -- UserCreatedEvent --> rabbit
@@ -44,9 +58,12 @@ flowchart LR
     rabbit -- PaymentProcessedEvent --> catalog
     rabbit -- PaymentProcessedEvent --> notifications
 
-    catalog -. JWKS: http://users-api/.well-known/jwks.json .-> users
+    catalog -. JWKS .-> users
     payments -. JWKS .-> users
     users & catalog & payments & notifications -. OTLP .-> jaeger
+    prometheus -. scrape /metrics .-> users & catalog
+    grafana --- prometheus
+    grafana --- loki
 ```
 
 | Serviço | Responsabilidade | Dados próprios | Publica | Consome |
