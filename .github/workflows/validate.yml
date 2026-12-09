@@ -45,7 +45,7 @@ jobs:
       - name: API Gateway — kong.yml válido, ConfigMap gerado e chave JWT coerente com o UsersAPI
         working-directory: fcg-orchestration
         run: ./scripts/kong-sync-config.sh --check
-      - name: ConfigMaps do Grafana sincronizados com monitoring/grafana
+      - name: ConfigMaps do Grafana, Loki e Alloy sincronizados com monitoring/
         working-directory: fcg-orchestration
         run: ./scripts/monitoring-sync-dashboards.sh --check
 
@@ -57,3 +57,13 @@ jobs:
             -v "$PWD/monitoring/prometheus/prometheus.compose.yml:/compose.yml:ro" \
             -v /tmp/prometheus.k8s.yml:/k8s.yml:ro \
             prom/prometheus:v3.5.0 check config /compose.yml /k8s.yml
+
+      - name: Configurações do Loki e do Alloy válidas
+        if: ${{ !cancelled() }} # independente dos passos anteriores: roda mesmo se um deles falhar
+        working-directory: fcg-orchestration
+        run: |
+          docker run --rm -v "$PWD/monitoring/loki/loki.yml:/etc/loki/loki.yml:ro" \
+            grafana/loki:3.7.11 -config.file=/etc/loki/loki.yml -verify-config
+          for f in monitoring/alloy/*.alloy; do
+            docker run --rm -v "$PWD/$f:/config.alloy:ro" grafana/alloy:v1.22.0 fmt /config.alloy > /dev/null
+          done

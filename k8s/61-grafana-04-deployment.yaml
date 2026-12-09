@@ -1,4 +1,4 @@
-# Grafana: visualização. Datasource e dashboard vêm PROVISIONADOS dos ConfigMaps (61-grafana-02/03), gerados a
+# Grafana: visualização. Datasources (Prometheus e Loki) e dashboard vêm PROVISIONADOS dos ConfigMaps (61-grafana-02/03), gerados a
 # partir de monitoring/grafana/ — o mesmo dashboard do docker compose. Nada é configurado "clicando na UI".
 apiVersion: apps/v1
 kind: Deployment
@@ -88,6 +88,10 @@ spec:
             - name: provisioning
               mountPath: /etc/grafana/provisioning/datasources/datasources.yml
               subPath: datasources.yml
+              readOnly: true
+            - name: provisioning # Fase 3: datasource de logs (Loki)
+              mountPath: /etc/grafana/provisioning/datasources/loki.yml
+              subPath: loki.yml
               readOnly: true
             - name: provisioning
               mountPath: /etc/grafana/provisioning/dashboards/dashboards.yml

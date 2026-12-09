@@ -1,0 +1,63 @@
+# GERADO por scripts/monitoring-sync-dashboards.sh a partir de monitoring/loki/loki.yml — não edite à mão.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-config
+  namespace: fcg
+  labels:
+    app.kubernetes.io/name: loki
+    app.kubernetes.io/part-of: fcg
+    app.kubernetes.io/component: observability
+data:
+  loki.yml: |
+    # Loki em modo monolítico (um processo, armazenamento em disco local): suficiente para o ambiente de dev/demo.
+    # Mesmo arquivo no docker compose (montado) e no Kubernetes (ConfigMap gerado por scripts/monitoring-sync-dashboards.sh).
+    # Loki indexa só os LABELS (app, pod, container...), não o texto do log: por isso é barato. A busca no texto
+    # acontece na hora da consulta (LogQL: {app="notifications-function"} |= "e-mail").
+    auth_enabled: false
+    
+    server:
+      http_listen_port: 3100
+      grpc_listen_port: 9096
+      log_level: warn
+    
+    common:
+      instance_addr: 127.0.0.1
+      path_prefix: /loki
+      storage:
+        filesystem:
+          chunks_directory: /loki/chunks
+          rules_directory: /loki/rules
+      replication_factor: 1
+      ring:
+        kvstore:
+          store: inmemory
+    
+    schema_config:
+      configs:
+        - from: 2024-01-01
+          store: tsdb
+          object_store: filesystem
+          schema: v13
+          index:
+            prefix: index_
+            period: 24h
+    
+    limits_config:
+      retention_period: 72h # ambiente de demonstração: 3 dias bastam
+      allow_structured_metadata: true
+    
+    compactor:
+      working_directory: /loki/compactor
+      retention_enabled: true
+      delete_request_store: filesystem
+    
+    query_range:
+      results_cache:
+        cache:
+          embedded_cache:
+            enabled: true
+            max_size_mb: 50
+    
+    analytics:
+      reporting_enabled: false

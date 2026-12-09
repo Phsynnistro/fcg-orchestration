@@ -93,6 +93,7 @@ Legenda: ✅ atendido · ➕ atendido e ampliado (decisão explicada na coluna O
 | F3-3.2 | Dashboard Grafana: latência, contagem (total e por status code) e taxa de erros | `monitoring/grafana/dashboards/fcg-apis.json` (dashboard "FCG • APIs") | ✅ |
 | F3-3.3 | Prometheus e Grafana implantados via manifestos Kubernetes | `k8s/60-prometheus-*`, `k8s/61-grafana-*` | ✅ (validação estática; testar no cluster) |
 | F3-3.4 | Escolha da stack documentada no README do orquestrador | `README.md` → "Fase 3 — Observabilidade (Opção A)"; ADR-0016 | ✅ |
+| F3-3.5 | Vídeo: logs da função serverless "na plataforma centralizada" | Loki + Grafana Alloy, consultados no Grafana (Explore → Loki); `k8s/62-loki-*`, `k8s/63-alloy-*` | ✅ (ADR-0019) |
 | F3-4.1 | NoSQL (MongoDB) com driver oficial | `MongoDB.Driver` 3.x — avaliações de jogos no Catalog; ADR-0017 | ✅ |
 | F3-4.2 | Cache distribuído Redis (StackExchange.Redis / IDistributedCache) | `IDistributedCache` sobre StackExchange.Redis no Catalog; ADR-0018 | ✅ |
 | F3-4.3 | Manifestos/compose atualizados com MongoDB e Redis | `fcg-catalog-api/k8s/07-mongodb.yaml`, `08-redis.yaml`; `docker-compose.yml` | ✅ |

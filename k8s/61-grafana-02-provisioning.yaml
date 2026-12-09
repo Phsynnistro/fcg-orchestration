@@ -23,6 +23,19 @@ data:
         editable: false
         jsonData:
           timeInterval: 5s # igual ao scrape_interval: o $__rate_interval do Grafana fica correto
+  loki.yml: |
+    # Datasource de LOGS (Fase 3): os logs de todos os pods/containers, inclusive os da função serverless,
+    # ficam pesquisáveis no Grafana (Explore → Loki), ao lado das métricas.
+    apiVersion: 1
+    datasources:
+      - name: Loki
+        uid: fcg-loki
+        type: loki
+        access: proxy
+        url: http://loki:3100
+        editable: false
+        jsonData:
+          maxLines: 1000
   dashboards.yml: |
     # Carrega todo JSON de /var/lib/grafana/dashboards como dashboard (pasta "FCG" na UI).
     apiVersion: 1
