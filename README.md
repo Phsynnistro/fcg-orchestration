@@ -97,6 +97,10 @@ Não é preciso `.env`: o compose traz defaults de **desenvolvimento**. Para sob
 | NotificationsAPI (health) | http://localhost:5004/health |
 | RabbitMQ Management | http://localhost:15672 (`fcg` / `fcg_dev_pwd`) |
 | **Jaeger (traces)** | http://localhost:16686 |
+| **Grafana (métricas — Fase 3)** | http://localhost:3000 (`admin` / `fcg_dev_pwd`) → dashboard **FCG • APIs** |
+| Prometheus | http://localhost:9090 (Status › Targets: `users-api` e `catalog-api` UP) |
+| MongoDB do Catalog | `mongodb://fcg_catalog:catalog_mongo_dev_pwd@localhost:27017/fcg_catalog` (Compass/mongosh) |
+| Redis do Catalog | `localhost:6379`, senha `catalog_redis_dev_pwd` |
 
 Encerrar: `docker compose down` · Zerar os dados: `docker compose down -v`
 
@@ -152,16 +156,21 @@ O prefixo numérico define a ordem de aplicação:
 | `00` | Namespace `fcg` |
 | `10–14` | RabbitMQ: ConfigMap (arquivo de conf), Secret, PVC, Deployment, Service |
 | `15–16` | Jaeger: Deployment, Service |
+| `70` | API Gateway Kong: ConfigMaps (processo e `kong.yml`), Deployment, Service NodePort, HPA |
 | `20`/`30`/`40`/`50` | Users / Catalog / Payments / Notifications: ConfigMap, Secrets, banco (PVC + Deployment + Service), Deployment, Service, HPA |
+| `30-…-07` / `30-…-08` | Fase 3 — MongoDB (init do usuário de aplicação, PVC, Deployment, Service) e Redis do Catalog |
+| `60` | Fase 3 — Prometheus: RBAC de descoberta, ConfigMap (scrape por anotações), Deployment, Service |
+| `61` | Fase 3 — Grafana: Secret do admin, provisionamento e dashboard (ConfigMaps gerados), Deployment, Service |
 
-Resultado esperado: 4 APIs × 2 réplicas (mínimo do HPA), 3 PostgreSQL, RabbitMQ e Jaeger — todos `Running`.
+Resultado esperado: 4 APIs × 2 réplicas (mínimo do HPA), 3 PostgreSQL, MongoDB, Redis, RabbitMQ, Jaeger,
+Prometheus e Grafana — todos `Running`.
 
 Atalho que faz build, carga das imagens, apply e espera os rollouts: `./scripts/k8s-deploy.sh` (ou `pwsh ./scripts/k8s-deploy.ps1`).
 
 ### 3.4 Acessar e testar no cluster
 
 ```bash
-./scripts/k8s-port-forward.sh      # mesmas portas do compose (5001–5004, 15672, 16686)
+./scripts/k8s-port-forward.sh      # mesmas portas do compose (5001–5004, 15672, 16686, 9090, 3000)
 ./scripts/e2e-flow.sh              # em outro terminal
 kubectl -n fcg logs -l app.kubernetes.io/name=notifications-api --tail=80
 ```
@@ -174,6 +183,116 @@ kubectl -n fcg get hpa             # TARGETS passa de <unknown> para a % de CPU
 ```
 
 Remover tudo (inclusive volumes): `./scripts/k8s-destroy.sh`
+
+## 3A. API Gateway (Kong) — Fase 3
+
+A partir da Fase 3, **o Kong é a única porta de entrada** da FCG: as APIs continuam `ClusterIP` (invisíveis fora do
+cluster) e todo cliente fala com `http://localhost:8000`. Decisões e alternativas: [ADR-0014](docs/adr/0014-api-gateway-kong-db-less.md).
+
+| O quê | Onde |
+|---|---|
+| Rotas, plugins e consumer (fonte da verdade) | [`kong/kong.yml`](kong/kong.yml) |
+| Manifestos (ConfigMaps, Deployment, Service NodePort 30080, HPA) | `k8s/70-kong-*` |
+| Gerar o ConfigMap a partir do `kong.yml` / validar no CI | `./scripts/kong-sync-config.sh` / `--check` |
+| Demonstração (roteamento, 401, token forjado, 429) | `./scripts/gateway-smoke.sh` |
+
+**Como acessar o gateway:**
+
+| Cluster | URL |
+|---|---|
+| Kind (criado com `cluster/kind-config.yaml`) | http://localhost:8000 |
+| Docker Desktop | http://localhost:30080 (ou `GATEWAY_URL=http://localhost:30080` nos scripts) |
+| Minikube | `minikube service kong-proxy -n fcg --url` |
+| Qualquer um | `./scripts/k8s-port-forward.sh` → http://localhost:8000 |
+
+> Cluster Kind criado **antes** desta versão não tem o mapeamento da porta 8000: recrie
+> (`kind delete cluster --name fcg` e seção 3.1) ou use o port-forward.
+
+```bash
+./scripts/gateway-smoke.sh                                    # prova os requisitos do gateway
+USERS_URL=http://localhost:8000 CATALOG_URL=http://localhost:8000 PAYMENTS_URL=http://localhost:8000 \
+  ./scripts/e2e-flow.sh                                       # fluxo de negócio completo PELO gateway
+kubectl -n fcg port-forward deploy/kong 8001:8001 &           # Admin API (somente leitura em DB-less)
+curl -s localhost:8001/routes | jq '.data[] | {name, methods, paths}'
+```
+
+| Rota pública (sem token) | Rota protegida (JWT RS256 validado no Kong) |
+|---|---|
+| `POST /api/auth/login`, `POST /api/users`, `GET /api/games[/{id}]` | `GET /api/users/**`, `POST/PUT/DELETE /api/games/**`, `/api/orders/**`, `/api/library`, `GET /api/payments/**` |
+
+O gateway **autentica** (assinatura, `iss`, `exp`, `nbf`); as APIs continuam validando o token e fazem a
+**autorização** (papel Admin, dono do pedido). `/health`, `/scalar` e `/.well-known/*` não são expostos.
+
+**Alterar uma rota:** edite `kong/kong.yml` → `./scripts/kong-sync-config.sh` → `cd k8s && kubectl apply -f .`
+(o hash da configuração no Deployment muda e o Kong faz rolling update sozinho).
+**Rotacionar a chave JWT:** `./scripts/generate-jwt-keys.sh` → Secret do UsersAPI → cole a pública que o
+`kong-sync-config.sh --check` mostrar em `kong/kong.yml` → rode o script sem `--check`.
+## Fase 3 — Observabilidade (Opção A), MongoDB e Redis
+
+### Stack de observabilidade escolhida: **Opção A — Prometheus + Grafana**
+
+| Peça | Onde | Por quê |
+|---|---|---|
+| Instrumentação | `Infrastructure/Observability/ObservabilityExtensions.cs` (Users e Catalog) | SDK do **OpenTelemetry** (já usado para traces) com o **exporter Prometheus** em `GET /metrics`. Uma API de instrumentação só; trocar de backend = trocar o exporter |
+| Métrica-base | `http.server.request.duration` (nativa do ASP.NET Core) | um histograma responde latência (percentis), contagem (total e por status code) e taxa de erro |
+| Coleta | Prometheus — `k8s/60-prometheus-*` | descobre os **pods** pelas anotações `prometheus.io/*` (cada réplica do HPA é uma série); RBAC mínimo no namespace |
+| Visualização | Grafana — `k8s/61-grafana-*`, `monitoring/grafana/` | datasource e dashboard **provisionados como código** (mesmo JSON no compose e no K8s) |
+
+Decisão completa e alternativas (Datadog/New Relic, prometheus-net, Operator): [ADR-0016](docs/adr/0016-metricas-com-prometheus-e-grafana.md).
+
+**Dashboard "FCG • APIs (Users e Catalog)"** — filtro por serviço, atualização a cada 5 s:
+requisições/s por serviço e por status code, total por status code no período, taxa de erro 4xx e 5xx,
+latência p50/p95/p99 por serviço, p95 por rota e hit ratio do cache Redis.
+
+```bash
+./scripts/generate-traffic.sh                 # 2 min de tráfego variado (200, 404, 401) para o dashboard
+docker compose stop catalog-db; sleep 20; docker compose start catalog-db   # opcional: ver 5xx no painel de erros
+```
+
+Consultas PromQL usadas (para explicar no vídeo):
+
+```promql
+# Throughput
+sum by (service) (rate(http_server_request_duration_seconds_count[1m]))
+# Taxa de erro 5xx
+sum by (service) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[1m]))
+  / sum by (service) (rate(http_server_request_duration_seconds_count[1m]))
+# Latência p95
+histogram_quantile(0.95, sum by (le, service) (rate(http_server_request_duration_seconds_bucket[1m])))
+```
+
+> Alterou o dashboard ou o provisionamento em `monitoring/grafana/`? Rode `./scripts/monitoring-sync-dashboards.sh`
+> para regenerar os ConfigMaps (o CI roda `--check`).
+
+### Persistência poliglota no CatalogAPI
+
+| Dado | Banco | Por quê |
+|---|---|---|
+| Jogos, pedidos, biblioteca, outbox/inbox | **PostgreSQL** | invariantes transacionais (compra + evento na mesma transação) |
+| **Avaliações de jogos** (nota, comentário, tags, horas jogadas) | **MongoDB** (`MongoDB.Driver` oficial) | documento lido/gravado inteiro, campos opcionais, alto volume, agregação de notas no servidor — [ADR-0017](docs/adr/0017-mongodb-para-avaliacoes-de-jogos.md) |
+| Jogo por id, páginas do catálogo, resumo das avaliações | **Redis** (`IDistributedCache` + StackExchange.Redis) | cache-aside compartilhado entre réplicas, com TTL e invalidação na escrita — [ADR-0018](docs/adr/0018-cache-distribuido-com-redis.md) |
+
+Novos endpoints do Catalog (o dono da avaliação vem do token, nunca da URL):
+
+| Método | Rota | Acesso |
+|---|---|---|
+| `GET` | `/api/games/{gameId}/reviews?page=&pageSize=` | anônimo |
+| `GET` | `/api/games/{gameId}/reviews/summary` | anônimo (cache Redis) |
+| `PUT` | `/api/games/{gameId}/reviews/me` | autenticado **e** com o jogo na biblioteca (201 cria, 200 substitui) |
+| `DELETE` | `/api/games/{gameId}/reviews/me` | autenticado |
+
+Ver por dentro:
+
+```bash
+docker compose exec catalog-redis redis-cli --scan --pattern 'fcg:catalog:*'          # chaves do cache
+docker compose exec catalog-mongo mongosh -u fcg_catalog -p catalog_mongo_dev_pwd \
+  --authenticationDatabase fcg_catalog fcg_catalog --eval 'db.game_reviews.find().limit(3)'
+curl -s localhost:5002/health | jq                                                   # database, mongodb, redis, bus
+```
+
+**Degradação controlada (bom para a demo):** com o Redis parado (`docker compose stop catalog-redis`) o Catalog
+continua respondendo pelo banco — `/health` fica `Degraded`, `/health/ready` segue OK e o painel de cache mostra
+`error`. Com o Mongo parado, só as avaliações falham; catálogo e compras seguem.
 
 ## 4. Manifestos: onde editar
 
@@ -225,18 +344,25 @@ O mesmo scan roda no CI de cada serviço e falha o pipeline se encontrar algo co
 | Pod de API em `CrashLoopBackOff` | banco ainda subindo ou Secret errado | `kubectl -n fcg logs deploy/<svc>`; a API tenta 10× antes de desistir |
 | `namespaces "fcg" not found` ao aplicar um repositório isolado | — | cada `/k8s` de serviço já traz `00-namespace.yaml`; aplique a pasta inteira (`kubectl apply -f .`) |
 | 401 nas primeiras chamadas ao Catalog/Payments | UsersAPI ainda não estava Ready para entregar o JWKS | aguarde; o log mostra `Token rejeitado: <motivo>` |
+| Dashboard do Grafana vazio | nenhum tráfego ainda, ou alvo DOWN no Prometheus | `./scripts/generate-traffic.sh`; confira http://localhost:9090/targets |
+| Catalog `/health` = `Degraded` | Redis ou MongoDB fora | esperado: o serviço degrada (ADR-0017/0018); veja `docker compose ps` |
 | Nenhum trace no Jaeger | serviço sem `OTEL_EXPORTER_OTLP_ENDPOINT` ou Jaeger sem `JAEGER_LISTEN_HOST=0.0.0.0` | confira ConfigMap/compose (ADR-0011) |
 | 429 Too Many Requests no login | rate limit (20/min por IP) | aguarde a janela ou ajuste `RateLimiting__Authentication__*` |
 | `bad interpreter: /bin/bash^M` | script com CRLF (Windows) | o `.gitattributes` já força LF; reclone ou `git add --renormalize .` |
+| 401 em todas as rotas protegidas do gateway, mas a API direta aceita o token | chave pública do `kong/kong.yml` diferente da privada do UsersAPI | `./scripts/kong-sync-config.sh --check` mostra a chave correta |
+| `curl localhost:8000` recusado no Kind | cluster criado sem o `extraPortMappings` | recrie o cluster ou `./scripts/k8s-port-forward.sh` |
 | `kubectl get hpa` mostra `<unknown>` | metrics-server ausente | seção 3.5 (o mínimo de 2 réplicas vale mesmo assim) |
 
 ## 8. Estrutura deste repositório
 
 ```
 fcg-orchestration/
-├── docker-compose.yml        ambiente completo (4 APIs + RabbitMQ + 3 PostgreSQL + Jaeger)
+├── docker-compose.yml        ambiente completo (4 APIs + RabbitMQ + 3 PostgreSQL + MongoDB + Redis + Jaeger + Prometheus + Grafana)
 ├── .env.example              sobrescritas opcionais (o compose já tem defaults)
 ├── rabbitmq/20-fcg.conf      configuração do broker (mesmo conteúdo do ConfigMap)
+├── kong/kong.yml             configuração declarativa do API Gateway (rotas, JWT, plugins)
+├── mongo/                    script de init do MongoDB do Catalog (usuário de aplicação)
+├── monitoring/               Prometheus (config do compose) e Grafana (provisionamento + dashboard JSON)
 ├── k8s/                      AMBIENTE completo: kubectl apply -f .
 ├── cluster/kind-config.yaml  definição do cluster Kind
 ├── scripts/                  deploy, sync de manifestos, port-forward, metrics-server, e2e, Trivy, chaves

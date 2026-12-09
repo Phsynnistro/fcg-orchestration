@@ -27,7 +27,7 @@ Step 'kubectl apply -f .  (pasta k8s)'
 Push-Location (Join-Path $orch 'k8s'); try { Run kubectl apply -f . } finally { Pop-Location }
 
 Step 'Aguardando os rollouts'
-foreach ($dep in 'rabbitmq', 'jaeger', 'users-db', 'catalog-db', 'payments-db', 'users-api', 'catalog-api', 'payments-api', 'notifications-api') {
+foreach ($dep in 'rabbitmq', 'jaeger', 'users-db', 'catalog-db', 'payments-db', 'users-api', 'catalog-api', 'payments-api', 'notifications-api', 'kong') {
     Run kubectl -n fcg rollout status "deployment/$dep" --timeout=300s
 }
 kubectl -n fcg get deploy,pods,svc,hpa

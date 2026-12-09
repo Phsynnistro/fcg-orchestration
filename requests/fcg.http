@@ -72,3 +72,22 @@ GET {{users}}/.well-known/jwks.json
 
 ### 12) Saúde
 GET {{catalog}}/health
+
+### ───────────── Fase 3 — avaliações (MongoDB) e cache (Redis) ─────────────
+# Mesmo jogo comprado no passo 5 (precisa estar APROVADO). Avaliar sem ter o jogo na biblioteca → 403.
+
+### 13) Avaliar o jogo comprado (PUT idempotente: 201 na primeira vez, 200 ao substituir)
+PUT {{catalog}}/api/games/{{games.response.body.$.items[0].id}}/reviews/me
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "rating": 5, "comment": "Excelente!", "tags": ["coop", "historia"], "hoursPlayed": 12 }
+
+### 14) Avaliações do jogo (anônimo, MongoDB)
+GET {{catalog}}/api/games/{{games.response.body.$.items[0].id}}/reviews
+
+### 15) Resumo das notas (agregação no MongoDB; a 2ª chamada vem do Redis)
+GET {{catalog}}/api/games/{{games.response.body.$.items[0].id}}/reviews/summary
+
+### 16) Métricas no formato Prometheus (endpoint interno, raspado pelo Prometheus)
+GET {{catalog}}/metrics

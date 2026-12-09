@@ -36,7 +36,13 @@ spec:
         app.kubernetes.io/component: api
         app.kubernetes.io/version: "1.0.0"
       annotations:
-        fcg.dev/description: "Catálogo de jogos, compras e biblioteca"
+        fcg.dev/description: "Catálogo de jogos, compras, biblioteca e avaliações"
+        # Fase 3 — descoberta pelo Prometheus (k8s/60-prometheus-*): ele lista os PODS do namespace e raspa
+        # só os que têm scrape=true, na porta e caminho indicados. Raspar o POD (e não o Service) é essencial:
+        # pelo Service cada scrape cairia numa réplica diferente do HPA e os contadores "pulariam".
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
     spec:
       automountServiceAccountToken: false # a aplicação não fala com a API do Kubernetes
       terminationGracePeriodSeconds: 30
