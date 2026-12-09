@@ -59,6 +59,7 @@ jobs:
             prom/prometheus:v3.5.0 check config /compose.yml /k8s.yml
 
       - name: Configurações do Loki e do Alloy válidas
+        if: ${{ !cancelled() }} # independente dos passos anteriores: roda mesmo se um deles falhar
         working-directory: fcg-orchestration
         run: |
           docker run --rm -v "$PWD/monitoring/loki/loki.yml:/etc/loki/loki.yml:ro" \
