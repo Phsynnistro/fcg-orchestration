@@ -1,0 +1,15 @@
+NAME            TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)                       AGE
+catalog-api     ClusterIP   10.96.112.131   <none>        80/TCP                        3m51s
+catalog-db      ClusterIP   10.96.233.151   <none>        5432/TCP                      3m51s
+catalog-mongo   ClusterIP   10.96.107.212   <none>        27017/TCP                     3m50s
+catalog-redis   ClusterIP   10.96.83.194    <none>        6379/TCP                      3m50s
+grafana         ClusterIP   10.96.194.18    <none>        3000/TCP                      3m48s
+jaeger          ClusterIP   10.96.231.132   <none>        4317/TCP,4318/TCP,16686/TCP   3m52s
+kong-proxy      NodePort    10.96.59.18     <none>        80:30080/TCP                  3m47s
+loki            ClusterIP   10.96.29.211    <none>        3100/TCP                      3m48s
+payments-api    ClusterIP   10.96.73.95     <none>        80/TCP                        3m49s
+payments-db     ClusterIP   10.96.90.149    <none>        5432/TCP                      3m49s
+prometheus      ClusterIP   10.96.157.195   <none>        9090/TCP                      3m49s
+rabbitmq        ClusterIP   10.96.81.98     <none>        5672/TCP,15672/TCP            3m52s
+users-api       ClusterIP   10.96.245.212   <none>        80/TCP                        3m51s
+users-db        ClusterIP   10.96.129.172   <none>        5432/TCP                      3m52s

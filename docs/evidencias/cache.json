@@ -1,0 +1,52 @@
+[
+  {
+    "metric": {
+      "cache_area": "games-list",
+      "cache_result": "miss"
+    },
+    "value": [
+      1797432672.009,
+      "3"
+    ]
+  },
+  {
+    "metric": {
+      "cache_area": "review-summary",
+      "cache_result": "miss"
+    },
+    "value": [
+      1797432672.009,
+      "3"
+    ]
+  },
+  {
+    "metric": {
+      "cache_area": "review-summary",
+      "cache_result": "hit"
+    },
+    "value": [
+      1797432672.009,
+      "44"
+    ]
+  },
+  {
+    "metric": {
+      "cache_area": "games-list",
+      "cache_result": "hit"
+    },
+    "value": [
+      1797432672.009,
+      "57"
+    ]
+  },
+  {
+    "metric": {
+      "cache_area": "game",
+      "cache_result": "miss"
+    },
+    "value": [
+      1797432672.009,
+      "15"
+    ]
+  }
+]

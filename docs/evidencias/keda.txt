@@ -1,0 +1,2 @@
+NAME                     SCALETARGETKIND      SCALETARGETNAME          MIN   MAX   READY   ACTIVE   FALLBACK   PAUSED   TRIGGERS   AUTHENTICATIONS                   AGE
+notifications-function   apps/v1.Deployment   notifications-function   0     5     True    False    False      False    rabbitmq   notifications-function-rabbitmq   3s

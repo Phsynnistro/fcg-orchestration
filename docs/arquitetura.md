@@ -68,13 +68,15 @@ flowchart LR
 | Serviço | Responsabilidade | Dados próprios | Publica | Consome |
 |---|---|---|---|---|
 | **UsersAPI** | Cadastro, autenticação (emissão de JWT), autorização | `Users` | `UserCreatedEvent` | — |
-| **CatalogAPI** | CRUD de jogos, início e conclusão da compra, biblioteca | `Games`, `Orders`, `LibraryItems` | `OrderPlacedEvent` | `PaymentProcessedEvent` |
+| **CatalogAPI** | Jogos, pedidos, biblioteca e avaliações | MongoDB (avaliações), Redis (cache), `Games`, `Orders`, `LibraryItems` | `OrderPlacedEvent` | `PaymentProcessedEvent` |
 | **PaymentsAPI** | Processar (simular) pagamento | `Payments` | `PaymentProcessedEvent` | `OrderPlacedEvent` |
 | **Notifications Function** | Enviar (simular) e-mails | — (stateless) | — | `UserCreatedEvent`, `PaymentProcessedEvent` |
 
 A única chamada HTTP entre serviços é a obtenção da **chave pública** de assinatura (JWKS), feita
 pelo nome do Service do Kubernetes (`http://users-api:80`), protegida por retry/circuit breaker e cacheada.
-Todo o fluxo de negócio é assíncrono.
+A comunicação de negócio entre as APIs é assíncrona. Para o cliente, o pedido retorna HTTP 202 e seu estado pode ser consultado até o processamento terminar.
+
+Os diagramas de sequência abaixo omitem o Kong para destacar a troca de eventos. Todas as chamadas externas passam pelo gateway.
 
 ## 2. Fluxo de cadastro
 
@@ -205,7 +207,7 @@ Defesas em camadas contra efeito duplicado:
 
 Detalhes e justificativas: [ADR-0012](adr/0012-resiliencia.md).
 
-## 5.2 Observabilidade (Aula 06)
+## 5.2 Observabilidade na Fase 3
 
 ```mermaid
 flowchart LR
@@ -220,18 +222,22 @@ flowchart LR
     end
 ```
 
-- **Tracing**: OpenTelemetry nos 4 serviços (ASP.NET Core, HttpClient, MassTransit, Npgsql) → OTLP → **Jaeger**
-  (http://localhost:16686). O MassTransit propaga o `traceparent` nos headers, então o trace atravessa o broker.
-- **Logs correlacionados**: cada linha de log traz `TraceId`/`SpanId` (escopos do logger) — copie o TraceId do log
-  e busque no Jaeger, ou o contrário.
-- **Saúde**: `/health/live`, `/health/ready` e `/health` (JSON com o estado do banco e do bus).
-- **Métricas** (Prometheus/Grafana): próximo passo — ver §9.
+- **Métricas.** UsersAPI e CatalogAPI expõem o histograma de duração pelo OpenTelemetry em `/metrics`. Prometheus o coleta por réplica a cada 5 s. O Grafana combina as séries para exibir contagens, latência por percentil e taxas 4xx e 5xx. O catálogo registra ainda acertos, ausências e erros no Redis.
+- **Logs.** Alloy lê os logs dos pods de `fcg` pela API do Kubernetes. O Loki preserva as linhas da função além da vida do pod, dentro da retenção e da vida do volume do Loki. O identificador do pedido permite comparar o evento com a resposta da API.
+- **Traces.** A aplicação envia spans via OTLP ao Jaeger. A função extrai o contexto de rastreamento do envelope do MassTransit e inicia um span consumidor.
+- **Saúde.** As sondas usam `/health/live` e `/health/ready`. O Kong mantém métricas, descoberta de chaves e diagnósticos fora da interface de negócio.
 
-Detalhes: [ADR-0011](adr/0011-observabilidade-com-opentelemetry-e-jaeger.md).
+Veja [ADR-0016](adr/0016-metricas-com-prometheus-e-grafana.md) e [ADR-0019](adr/0019-logs-centralizados-com-loki-e-alloy.md).
+
+## 5.3 Avaliações e cache
+
+O serviço de aplicação consulta a biblioteca no PostgreSQL e rejeita gravações sem licença. O adaptador `MongoGameReviewRepository` representa cada avaliação por um documento na coleção `game_reviews`. O índice exclusivo impede que o mesmo autor crie duas avaliações para um jogo. A agregação devolve até cinco contagens. O serviço calcula a média ponderada e preenche as faixas vazias.
+
+O Redis guarda o resumo por até 120 s. Um `PUT` ou `DELETE` bem-sucedido invalida a chave. A leitura seguinte consulta o MongoDB e repõe o resumo. A aplicação tolera indisponibilidade do cache. Uma falha na invalidação pode manter o resumo anterior até a expiração. O banco de pedidos continua independente do banco de avaliações.
 
 ## 6. Segurança
 
-- **JWT RS256 + JWKS.** Apenas o UsersAPI possui a chave privada (Secret). Os demais validam com a chave
+- **JWT RS256 + JWKS.** A UsersAPI assina os tokens. O Kong usa a chave pública na configuração declarativa. As demais APIs validam com a chave
   pública obtida em `/.well-known/jwks.json`. Com HS256 (chave simétrica compartilhada), qualquer serviço
   comprometido poderia **emitir** tokens de administrador.
 - `ValidAlgorithms = [RS256]` bloqueia ataques de troca de algoritmo (`alg: none`, confusão HS/RS).
@@ -242,7 +248,7 @@ Detalhes: [ADR-0011](adr/0011-observabilidade-com-opentelemetry-e-jaeger.md).
 - **Rate limiting** no login e no cadastro (janela fixa por IP, configurável no ConfigMap) → 429 em Problem Details.
 - Containers: imagem chiseled, não-root (UID 1654), `readOnlyRootFilesystem`, `capabilities: drop ALL`, `seccomp RuntimeDefault`.
 
-## 7. Arquitetura interna de cada serviço
+## 7. Organização interna das três APIs
 
 ```
 src/Fcg.<Serviço>.Api/
@@ -256,7 +262,11 @@ src/Fcg.<Serviço>.Api/
 Um projeto por serviço, camadas por pasta (ver ADR-0009). A regra de dependência que **é** garantida: o
 Domínio não referencia infraestrutura. A Application usa o `DbContext` diretamente — decisão consciente.
 
+A função possui adaptadores próprios em `Functions/`. Os gatilhos entregam os eventos à camada de aplicação. A porta `IEmailSender` permite trocar a saída simulada por um provedor sem mudar as regras de notificação.
+
 ## 8. Kubernetes
+
+O recorte a seguir mostra a base comum de cada API. Kong, persistência poliglota e monitoramento completam o ambiente. O Terraform gerencia a função e o KEDA em etapas separadas.
 
 ```mermaid
 flowchart TB
@@ -277,11 +287,11 @@ flowchart TB
 
 | Recurso | Uso no projeto | Aula |
 |---|---|---|
-| **Deployment** | 9: quatro APIs, três PostgreSQL, RabbitMQ e Jaeger. Nenhum Pod isolado | 5 |
+| **Deployment** | 15 nos manifestos, incluindo as três APIs, dados, broker, gateway e observabilidade. A função é gerenciada à parte | 5 |
 | **Service** (ClusterIP) | nome estável por componente: `users-api:80`, `catalog-db:5432`, `rabbitmq:5672`, `jaeger:4317` | 4 |
 | **ConfigMap** | filas, URLs de serviços, limites (como variáveis) e `rabbitmq.conf` (como arquivo) | 4 |
 | **Secret** | connection strings, credenciais do broker, chave privada JWT, senha do admin | 4/07 |
-| **PersistentVolumeClaim** | dados do Postgres e do RabbitMQ; `emptyDir` para `/tmp` das APIs | 6 |
+| **PersistentVolumeClaim** | dados do PostgreSQL, MongoDB e RabbitMQ; `emptyDir` para `/tmp` das APIs | 6 |
 | **Probes** | startup (tolera o retry do banco), liveness (sem dependências), readiness (dependência indispensável) | 7 |
 | **HPA** | 2–5 réplicas por CPU; o Deployment não fixa `replicas` para não brigar com o HPA | 8 |
 | **Labels/Annotations** | `app.kubernetes.io/*` nos seletores; `kubernetes.io/change-cause` para `rollout history` | 3/5 |
@@ -289,18 +299,16 @@ flowchart TB
 Por que Deployment também para banco e broker (e os cuidados com `Recreate` e hostname): [ADR-0010](adr/0010-deployment-com-pvc-para-componentes-com-estado.md).
 Por que os manifestos existem em cada repositório **e** reunidos no orquestrador: [ADR-0013](adr/0013-repositorio-de-ambiente.md).
 
-Segurança dos pods: imagem chiseled não-root (UID 1654), `runAsNonRoot`, `readOnlyRootFilesystem`,
+Segurança dos pods das três APIs de negócio: imagem chiseled não-root (UID 1654), `runAsNonRoot`, `readOnlyRootFilesystem`,
 `allowPrivilegeEscalation: false`, `capabilities: drop ALL`, `seccompProfile: RuntimeDefault`, sem token de ServiceAccount.
 
-## 9. O que ficou fora (e seria o próximo passo)
+## 9. Limites do laboratório e evolução para produção
 
 | Lacuna | Risco | Evolução |
 |---|---|---|
-| Sem API Gateway (Aula 04) | cliente conhece 3 endereços; autenticação repetida em cada serviço | YARP ou Ingress NGINX com roteamento por path — com réplicas, para não virar ponto único de falha |
-| Sem métricas centralizadas | sem alertas nem dashboards | `.WithMetrics(...)` no OpenTelemetry + Prometheus + Grafana (Aula 06) |
-| Notifications sem inbox | e-mail duplicado em reentrega | banco próprio + `UseEntityFrameworkOutbox` |
-| Migrations no startup da app | acoplamento deploy ↔ schema | `dotnet ef migrations bundle` executado por um `Job` antes do rollout |
-| Secrets versionados | vazamento | External Secrets + Azure Key Vault (Aula 07) |
+| Notifications sem inbox | e-mail duplicado em reentrega | registrar uma chave de idempotência durável e usá-la também no provedor de e-mail |
+| Inicialização do esquema na aplicação | acoplamento deploy ↔ schema | `dotnet ef migrations bundle` executado por um `Job` antes do rollout |
+| Credenciais públicas de demonstração | vazamento | External Secrets + Azure Key Vault (Aula 07) |
 | Broker e bancos em nó único | ponto único de falha | serviços gerenciados ou operators com réplicas |
 | Sem PodDisruptionBudget | manutenção do nó derruba as 2 réplicas juntas | PDB com `minAvailable: 1` |
 | Sem TLS entre serviços | tráfego interno em texto claro | service mesh com mTLS (Aula 07) |

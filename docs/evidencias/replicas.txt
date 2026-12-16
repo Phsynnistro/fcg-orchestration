@@ -1,0 +1,70 @@
+14:49:45
+notifications-function   0/0   0     0     5s
+14:49:49
+notifications-function   0/0   0     0     10s
+14:49:54
+notifications-function   0/1   1     0     14s
+14:49:58
+notifications-function   1/1   1     1     18s
+14:50:02
+notifications-function   1/1   1     1     22s
+14:50:06
+notifications-function   1/1   1     1     26s
+14:50:10
+notifications-function   1/1   1     1     30s
+14:50:14
+notifications-function   1/1   1     1     34s
+14:50:18
+notifications-function   1/1   1     1     38s
+14:50:22
+notifications-function   1/1   1     1     42s
+14:50:26
+notifications-function   1/1   1     1     46s
+14:50:30
+notifications-function   1/1   1     1     51s
+14:50:35
+notifications-function   1/1   1     1     55s
+14:50:39
+notifications-function   1/1   1     1     59s
+14:50:43
+notifications-function   1/1   1     1     63s
+14:50:47
+notifications-function   1/1   1     1     67s
+14:50:51
+notifications-function   1/1   1     1     71s
+14:50:55
+notifications-function   1/1   1     1     75s
+14:50:59
+notifications-function   0/0   0     0     79s
+14:51:03
+notifications-function   0/0   0     0     83s
+14:51:07
+notifications-function   0/0   0     0     87s
+14:51:11
+notifications-function   0/0   0     0     91s
+14:51:15
+notifications-function   0/0   0     0     96s
+14:51:20
+notifications-function   0/0   0     0     100s
+14:51:24
+notifications-function   0/0   0     0     104s
+14:51:28
+notifications-function   0/0   0     0     108s
+14:51:32
+notifications-function   0/0   0     0     112s
+14:51:36
+notifications-function   0/0   0     0     116s
+14:51:40
+notifications-function   0/0   0     0     2m
+14:51:44
+notifications-function   0/0   0     0     2m4s
+14:51:48
+notifications-function   0/0   0     0     2m8s
+14:51:52
+notifications-function   0/0   0     0     2m12s
+14:51:56
+notifications-function   0/0   0     0     2m16s
+14:52:00
+notifications-function   0/0   0     0     2m20s
+14:52:04
+notifications-function   0/0   0     0     2m24s

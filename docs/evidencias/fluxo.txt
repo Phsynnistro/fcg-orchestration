@@ -1,0 +1,21 @@
+200 GET /api/games?pageSize=50 (14 ms no serviço)
+404 GET /metrics 
+401 GET /api/users/me 
+201 POST /api/users (1032 ms no serviço)
+200 POST /api/auth/login (505 ms no serviço)
+200 GET /api/users/me (185 ms no serviço)
+403 PUT /api/games/01a27f52-6700-79de-9f41-2666d2a6f099/reviews/me (439 ms no serviço)
+202 POST /api/orders (671 ms no serviço)
+200 GET /api/orders/01a27f54-b813-76cc-b948-4380978e3c20 (81 ms no serviço)
+200 GET /api/orders/01a27f54-b813-76cc-b948-4380978e3c20 (10 ms no serviço)
+200 GET /api/orders/01a27f54-b813-76cc-b948-4380978e3c20 (5 ms no serviço)
+200 GET /api/payments/orders/01a27f54-b813-76cc-b948-4380978e3c20 (504 ms no serviço)
+200 GET /api/library (46 ms no serviço)
+409 POST /api/orders (7 ms no serviço)
+200 GET /api/games/01a27f52-6700-79de-9f41-2666d2a6f099/reviews/summary (389 ms no serviço)
+201 PUT /api/games/01a27f52-6700-79de-9f41-2666d2a6f099/reviews/me (198 ms no serviço)
+200 GET /api/games/01a27f52-6700-79de-9f41-2666d2a6f099/reviews/summary (66 ms no serviço)
+200 GET /api/games/01a27f52-6700-79de-9f41-2666d2a6f099/reviews/summary (7 ms no serviço)
+200 PUT /api/games/01a27f52-6700-79de-9f41-2666d2a6f099/reviews/me (13 ms no serviço)
+200 GET /api/games/01a27f52-6700-79de-9f41-2666d2a6f099/reviews/summary (3 ms no serviço)
+OK | Pedido 01a27f54-b813-76cc-b948-4380978e3c20 aprovado | Pixel Quest | nota 5 → 4 | teste.76c58a96-c@fcg.local

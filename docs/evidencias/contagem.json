@@ -1,0 +1,82 @@
+[
+  {
+    "metric": {
+      "http_response_status_code": "201",
+      "service": "users-api"
+    },
+    "value": [
+      1797432671.998,
+      "1"
+    ]
+  },
+  {
+    "metric": {
+      "http_response_status_code": "200",
+      "service": "catalog-api"
+    },
+    "value": [
+      1797432671.998,
+      "112"
+    ]
+  },
+  {
+    "metric": {
+      "http_response_status_code": "403",
+      "service": "catalog-api"
+    },
+    "value": [
+      1797432671.998,
+      "1"
+    ]
+  },
+  {
+    "metric": {
+      "http_response_status_code": "200",
+      "service": "users-api"
+    },
+    "value": [
+      1797432671.998,
+      "64"
+    ]
+  },
+  {
+    "metric": {
+      "http_response_status_code": "202",
+      "service": "catalog-api"
+    },
+    "value": [
+      1797432671.998,
+      "1"
+    ]
+  },
+  {
+    "metric": {
+      "http_response_status_code": "409",
+      "service": "catalog-api"
+    },
+    "value": [
+      1797432671.998,
+      "1"
+    ]
+  },
+  {
+    "metric": {
+      "http_response_status_code": "201",
+      "service": "catalog-api"
+    },
+    "value": [
+      1797432671.998,
+      "1"
+    ]
+  },
+  {
+    "metric": {
+      "http_response_status_code": "404",
+      "service": "catalog-api"
+    },
+    "value": [
+      1797432671.998,
+      "15"
+    ]
+  }
+]

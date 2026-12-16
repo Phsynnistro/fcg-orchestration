@@ -1,0 +1,8 @@
+[
+  {
+    gameId: UUID('01a27f52-6700-79de-9f41-2666d2a6f099'),
+    rating: 4,
+    tags: [ 'coop', 'casual' ],
+    hoursPlayed: 3
+  }
+]

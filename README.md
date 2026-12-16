@@ -2,10 +2,13 @@
 
 Um jogador compra um jogo e, depois que o pagamento é aprovado, pode avaliá-lo. Esta entrega acompanha a compra desde o JWT validado no Kong até o resumo de notas gravado em cache. As notificações são e-mails simulados nos logs. Os pagamentos são simulados.
 
-**Versão da entrega** · `entrega-fase3-fiap` em todos os repositórios.  
+**Versão da entrega** · `entrega-fase3-fiap` em todos os repositórios.
+
 [Arquitetura](docs/arquitetura.md) · [Decisões técnicas](docs/adr/) · [Matriz de requisitos](docs/matriz-requisitos.md) · [Roteiro](docs/roteiro-video.md) · [Teste de integração](.github/workflows/demonstracao.yml)
 
-**Execução de referência** · [GitHub Actions nº 49823458856](https://github.com/Phsynnistro/fcg-orchestration/actions/runs/49823458856) · 16/12/2026. O pedido de Pixel Quest foi aprovado. O teste confirmou a troca da nota 5 pela 4 sem duplicidade e registrou a função com 0, 1 e novamente 0 réplicas. O artefato da execução identifica as revisões usadas.
+**Execução de referência** · [GitHub Actions nº 49823458856](https://github.com/Phsynnistro/fcg-orchestration/actions/runs/49823458856) · 16/12/2026. O pedido de Pixel Quest foi aprovado. O teste confirmou a troca da nota 5 pela 4 sem duplicidade e registrou a função com 0, 1 e novamente 0 réplicas. Os [dados da execução e os 78 testes unitários](docs/evidencias/) permitem conferir a demonstração.
+
+[Validação complementar nº 49825424688](https://github.com/Phsynnistro/fcg-orchestration/actions/runs/49825424688) · Docker Compose, Kubernetes, pagamento recusado e autorização de administrador.
 
 ## 1. Como a solução funciona
 
