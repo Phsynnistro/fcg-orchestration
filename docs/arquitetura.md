@@ -1,7 +1,6 @@
 # Arquitetura — FIAP Cloud Games (Fases 2 e 3)
 
-> Do monólito a quatro microsserviços orientados a eventos, cada um com repositório, banco,
-> imagem e ciclo de vida próprios. Este documento explica **o quê** e, principalmente, **por quê**.
+> A plataforma combina três APIs com dados próprios e uma função acionada por eventos. Cada componente tem repositório próprio.
 > As decisões individuais estão registradas como ADRs em [`docs/adr`](adr).
 >
 > **Fase 3:** toda requisição externa entra pelo **Kong** (valida o JWT e roteia; ADR-0014); o serviço de

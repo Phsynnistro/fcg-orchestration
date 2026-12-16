@@ -1,4 +1,6 @@
-# Mapa do curso → projeto
+# Fundamentos da Fase 2 e evolução
+
+Para a arquitetura atual, veja a [matriz da Fase 3](matriz-requisitos.md). As menções à API de notificações nesta referência histórica são anteriores à migração.
 
 Onde cada conceito das disciplinas da Fase 2 aparece no código. Serve para estudar (abra o arquivo e veja o
 conceito aplicado) e para responder perguntas na apresentação.

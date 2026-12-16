@@ -86,9 +86,9 @@ step "GET $GW/api/users/me  com token VÁLIDO (emitido pelo UsersAPI)"
 http GET "$GW/api/users/me" "" "$TOKEN"
 expect 200 "— $(jq -r .email <<<"$BODY")"
 
-step "Token na query string é ignorado (uri_param_names vazio: token em URL vaza em logs)"
-http GET "$GW/api/users/me?jwt=$TOKEN"
-expect 401
+# A configuração da origem do JWT é conferida sem colocar dados de autenticação no URL.
+grep -Fq 'uri_param_names: []' "$(dirname "$0")/../kong/kong.yml" || fail "JWT em parâmetros de URL habilitado"
+ok "JWT restrito ao cabeçalho Authorization"
 
 title "3) ROTEAMENTO DAS ROTAS PROTEGIDAS"
 step "GET $GW/api/library  → CatalogAPI"

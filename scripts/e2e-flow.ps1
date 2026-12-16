@@ -2,9 +2,9 @@
 # Versão PowerShell 7 do e2e-flow.sh (Windows). Mesmos fluxos A, B, C e D.
 #   pwsh ./scripts/e2e-flow.ps1
 param(
-    [string]$UsersUrl = $(if ($env:USERS_URL) { $env:USERS_URL } else { 'http://localhost:5001' }),
-    [string]$CatalogUrl = $(if ($env:CATALOG_URL) { $env:CATALOG_URL } else { 'http://localhost:5002' }),
-    [string]$PaymentsUrl = $(if ($env:PAYMENTS_URL) { $env:PAYMENTS_URL } else { 'http://localhost:5003' }),
+    [string]$UsersUrl = $(if ($env:USERS_URL) { $env:USERS_URL } else { 'http://127.0.0.1:8000' }),
+    [string]$CatalogUrl = $(if ($env:CATALOG_URL) { $env:CATALOG_URL } else { 'http://127.0.0.1:8000' }),
+    [string]$PaymentsUrl = $(if ($env:PAYMENTS_URL) { $env:PAYMENTS_URL } else { 'http://127.0.0.1:8000' }),
     [string]$AdminEmail = 'admin@fcg.local',
     [string]$AdminPassword = 'Admin@12345'
 )
@@ -45,7 +45,7 @@ Step 'Senha fraca → 400'
 (Invoke-Api POST "$UsersUrl/api/users" @{ name = 'X'; email = 'x@fcg.local'; password = '123' } -Expect 400).errors | Format-List
 Step 'Login'
 $token = (Invoke-Api POST "$UsersUrl/api/auth/login" @{ email = $email; password = $password }).accessToken
-Write-Host "  token: $($token.Substring(0, 40))..."
+Write-Host "  JWT recebido e mantido em memória."
 
 Title 'B) COMPRA APROVADA'
 $games = (Invoke-Api GET "$CatalogUrl/api/games?pageSize=50").items

@@ -3,13 +3,13 @@
 ###  Visual Studio 2022 (17.12+) · VS Code (extensão REST Client) · Rider
 ###  Ordem sugerida: 1 → 2 → 4 → 5 → 6 (repita até Approved) → 7 → 8
 ### =============================================================================
-@users = http://localhost:5001
-@catalog = http://localhost:5002
-@payments = http://localhost:5003
+@users = http://127.0.0.1:8000
+@catalog = http://127.0.0.1:8000
+@payments = http://127.0.0.1:8000
 @email = jogador.demo@fcg.local
 @password = Senha@123
 
-### 1) Cadastro — publica UserCreatedEvent (veja o e-mail no log do NotificationsAPI)
+### 1) Cadastro — publica UserCreatedEvent (veja o e-mail no log do notifications-function)
 POST {{users}}/api/users
 Content-Type: application/json
 
@@ -64,13 +64,13 @@ Content-Type: application/json
 
 { "title": "Jogo Novo", "description": "Cadastrado pelo admin", "genre": "Indie", "price": 49.90, "releaseDate": "2026-10-01" }
 
-### 11) Discovery e JWKS — como Catalog/Payments obtêm a chave pública
+### 11) Rotas internas de descoberta devem retornar 404 na borda
 GET {{users}}/.well-known/openid-configuration
 
 ###
 GET {{users}}/.well-known/jwks.json
 
-### 12) Saúde
+### 12) Saúde interna também deve retornar 404 no Kong
 GET {{catalog}}/health
 
 ### ───────────── Fase 3 — avaliações (MongoDB) e cache (Redis) ─────────────
@@ -89,5 +89,5 @@ GET {{catalog}}/api/games/{{games.response.body.$.items[0].id}}/reviews
 ### 15) Resumo das notas (agregação no MongoDB; a 2ª chamada vem do Redis)
 GET {{catalog}}/api/games/{{games.response.body.$.items[0].id}}/reviews/summary
 
-### 16) Métricas no formato Prometheus (endpoint interno, raspado pelo Prometheus)
+### 16) Métricas internas (404 pelo Kong, disponíveis para o Prometheus)
 GET {{catalog}}/metrics

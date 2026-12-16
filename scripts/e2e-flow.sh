@@ -10,9 +10,9 @@
 # =============================================================================
 set -euo pipefail
 
-USERS="${USERS_URL:-http://localhost:5001}"
-CATALOG="${CATALOG_URL:-http://localhost:5002}"
-PAYMENTS="${PAYMENTS_URL:-http://localhost:5003}"
+USERS="${USERS_URL:-http://127.0.0.1:8000}"
+CATALOG="${CATALOG_URL:-http://127.0.0.1:8000}"
+PAYMENTS="${PAYMENTS_URL:-http://127.0.0.1:8000}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-admin@fcg.local}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-Admin@12345}"
 EMAIL="jogador.$(date +%s)@fcg.local"
@@ -60,7 +60,7 @@ step "POST $USERS/api/auth/login"
 http POST "$USERS/api/auth/login" "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}"
 expect 200
 TOKEN="$(echo "$BODY" | jq -r .accessToken)"
-echo "  token: ${TOKEN:0:40}...  (RS256, expira em $(echo "$BODY" | jq -r .expiresIn)s)"
+echo "  JWT recebido e mantido em memória."
 
 step "GET $USERS/api/users/me"
 http GET "$USERS/api/users/me" "" "$TOKEN"; expect 200; show

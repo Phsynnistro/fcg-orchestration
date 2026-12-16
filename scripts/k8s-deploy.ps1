@@ -27,8 +27,8 @@ Step 'kubectl apply -f .  (pasta k8s)'
 Push-Location (Join-Path $orch 'k8s'); try { Run kubectl apply -f . } finally { Pop-Location }
 
 Step 'Aguardando os rollouts'
-foreach ($dep in 'rabbitmq', 'jaeger', 'users-db', 'catalog-db', 'payments-db', 'users-api', 'catalog-api', 'payments-api', 'kong') {
+foreach ($dep in 'rabbitmq', 'jaeger', 'users-db', 'catalog-db', 'payments-db', 'users-api', 'catalog-api', 'payments-api', 'kong', 'catalog-mongo', 'catalog-redis', 'prometheus', 'grafana', 'loki', 'alloy') {
     Run kubectl -n fcg rollout status "deployment/$dep" --timeout=300s
 }
 kubectl -n fcg get deploy,pods,svc,hpa
-Write-Host "`n✅ Próximos passos: pwsh ./scripts/k8s-port-forward.ps1  e  pwsh ./scripts/e2e-flow.ps1" -ForegroundColor Green
+Write-Host "`n✅ Próximos passos: Implante a função conforme o README antes de iniciar as compras." -ForegroundColor Green

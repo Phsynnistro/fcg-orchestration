@@ -32,7 +32,7 @@ sha()  { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1
 # --- 1. chave pública do Kong × chave privada do UsersAPI ----------------------------------------------
 private_b64="$(sed -n 's/^ *Jwt__PrivateKey: *"\(.*\)"/\1/p' "$USERS_SECRET")"
 [[ -n "$private_b64" ]] || { bad "Jwt__PrivateKey não encontrada em ${USERS_SECRET#$ORCH/}"; exit 1; }
-expected_pub="$(printf '%s' "$private_b64" | openssl base64 -d -A | openssl pkey -inform DER -pubout 2>/dev/null)"
+expected_pub="$(printf '%s' "$private_b64" | openssl base64 -d -A | openssl pkey -inform DER -pubout 2>/dev/null | tr -d '\r')"
 actual_pub="$(sed -n '/-----BEGIN PUBLIC KEY-----/,/-----END PUBLIC KEY-----/p' "$SRC" | sed 's/^ *//')"
 if [[ "$expected_pub" == "$actual_pub" ]]; then
   ok "chave pública do Kong corresponde à chave privada do UsersAPI"

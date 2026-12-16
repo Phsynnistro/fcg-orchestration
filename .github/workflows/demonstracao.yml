@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [entrega-fase3-fiap]
-    paths: ['.github/workflows/demonstracao.yml', 'scripts/fase3.mjs', 'scripts/evidencias.*', 'k8s/**', 'monitoring/**']
+    paths: ['.github/workflows/demonstracao.yml', 'scripts/fase3.mjs', 'scripts/evidencias.*', 'k8s/**', 'monitoring/**', 'docker-compose.yml', 'scripts/k8s-deploy.sh']
 permissions:
   contents: read
 concurrency:
@@ -54,6 +54,9 @@ jobs:
         run: |
           npm install --no-save --ignore-scripts playwright-core@1.56.1
           bash scripts/evidencias.sh ../evidencias
+      - name: Validar pagamento recusado e autorização de administrador
+        working-directory: fcg-orchestration
+        run: bash scripts/e2e-flow.sh
       - name: Diagnóstico do ambiente de teste
         if: always()
         run: |
@@ -66,3 +69,35 @@ jobs:
           name: evidencias-fcg
           path: evidencias/
           retention-days: 14
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: fcg-orchestration
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validar configurações e iniciar o Compose
+        working-directory: fcg-orchestration
+        run: |
+          bash scripts/clone-repos.sh
+          bash scripts/k8s-sync-manifests.sh --check
+          bash scripts/monitoring-sync-dashboards.sh --check
+          bash scripts/kong-sync-config.sh --check
+          docker compose config --quiet
+          docker compose up -d --build --quiet-pull
+      - name: Testar o mesmo contrato HTTP pelo Kong
+        working-directory: fcg-orchestration
+        run: |
+          curl -fsS --retry 45 --retry-all-errors --retry-delay 3 http://127.0.0.1:8000/api/games > /dev/null
+          node scripts/fase3.mjs
+      - name: Verificar serviços
+        if: always()
+        working-directory: fcg-orchestration
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 15 kong notifications-topology

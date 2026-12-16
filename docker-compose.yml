@@ -9,7 +9,7 @@
 #  Pré-requisito: os 5 repositórios clonados lado a lado (ver README):
 #    ./fcg-orchestration  ./fcg-users-api  ./fcg-catalog-api  ./fcg-payments-api  ./fcg-notifications-function
 #
-#  Portas no host: Users 5001 | Catalog 5002 | Payments 5003 | Notifications 5004
+#  Portas no host: Kong 8000. As APIs e a função ficam na rede interna.
 #                  RabbitMQ UI 15672 | Jaeger UI 16686 | Prometheus 9090 | Grafana 3000
 #  Bancos, MongoDB, Redis e OTLP expostos só em 127.0.0.1 (para depurar com dotnet run / DBeaver / Compass).
 # =============================================================================
@@ -39,8 +39,8 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-fcg}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-fcg_dev_pwd}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
       - ./rabbitmq/20-fcg.conf:/etc/rabbitmq/conf.d/20-fcg.conf:ro
@@ -58,7 +58,7 @@ services:
     environment:
       JAEGER_LISTEN_HOST: 0.0.0.0 # o padrão é localhost: sem isto, os outros containers não enviam traces
     ports:
-      - "16686:16686"            # UI
+      - "127.0.0.1:16686:16686"            # UI
       - "127.0.0.1:4317:4317"    # OTLP gRPC (para dotnet run local)
     restart: unless-stopped
 
@@ -70,7 +70,7 @@ services:
       - --storage.tsdb.retention.time=2d # ambiente de desenvolvimento: histórico curto basta
       - --web.enable-lifecycle          # permite recarregar a config: curl -X POST localhost:9090/-/reload
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./monitoring/prometheus/prometheus.compose.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
@@ -84,7 +84,7 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/fcg-apis.json
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       # Provisionamento como código: datasource e dashboard versionados no Git, nada configurado "na mão".
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -100,7 +100,7 @@ services:
     image: grafana/loki:3.7.11
     command: ["-config.file=/etc/loki/loki.yml"]
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     volumes:
       - ./monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
       - loki-data:/loki
@@ -112,7 +112,7 @@ services:
     command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data",
               "--disable-reporting", "/etc/alloy/config.alloy"]
     ports:
-      - "12345:12345" # UI de depuração do Alloy
+      - "127.0.0.1:12345:12345" # UI de depuração do Alloy
     volumes:
       - ./monitoring/alloy/config.compose.alloy:/etc/alloy/config.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -217,6 +217,37 @@ services:
   # ------------------------------------------------------- microsserviços --
   # Imagens chiseled não têm curl/wget → sem healthcheck de container aqui.
   # No Kubernetes a saúde é verificada por HTTP probes em /health/live e /health/ready.
+  # Os serviços do Kubernetes usam a porta 80 e os containers do Compose usam 8080.
+  # Uma única configuração para políticas e rotas. Só o endereço dos upstreams muda.
+  kong:
+    image: kong:3.9.5
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        sed 's/\.fcg\.svc\.cluster\.local:80/:8080/' /etc/fcg/kong.yml > /tmp/kong-compose.yml
+        exec /docker-entrypoint.sh kong docker-start
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /tmp/kong-compose.yml
+      KONG_ADMIN_LISTEN: "off"
+      KONG_PROXY_LISTEN: "0.0.0.0:8000"
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_HEADERS: "latency_tokens,X-Kong-Request-Id"
+    volumes:
+      - ./kong/kong.yml:/etc/fcg/kong.yml:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      users-api:
+        condition: service_started
+      catalog-api:
+        condition: service_started
+      payments-api:
+        condition: service_started
+      notifications-topology:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   users-api:
     build: ../fcg-users-api
     image: fcg/users-api:1.0.0
@@ -234,8 +265,6 @@ services:
       Seed__AdminEmail: ${ADMIN_EMAIL:-admin@fcg.local}
       Seed__AdminPassword: ${ADMIN_PASSWORD:-Admin@12345}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
-    ports:
-      - "5001:8080"
     depends_on:
       users-db:
         condition: service_healthy
@@ -267,8 +296,6 @@ services:
       Cache__GameTtlSeconds: "300"
       Cache__GameListTtlSeconds: "60"
       Cache__ReviewSummaryTtlSeconds: "120"
-    ports:
-      - "5002:8080"
     depends_on:
       catalog-db:
         condition: service_healthy
@@ -297,8 +324,6 @@ services:
       PaymentSimulation__MaxApprovedAmount: ${PAYMENT_MAX_APPROVED_AMOUNT:-300.00}
       PaymentSimulation__ProcessingDelayMs: "1500"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
-    ports:
-      - "5003:8080"
     depends_on:
       payments-db:
         condition: service_healthy
@@ -332,8 +357,6 @@ services:
       PaymentProcessedQueueName: notifications-fn.payment-processed
       AzureWebJobsStorage: ""
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
-    ports:
-      - "5004:8080"
     depends_on:
       notifications-topology:
         condition: service_completed_successfully
