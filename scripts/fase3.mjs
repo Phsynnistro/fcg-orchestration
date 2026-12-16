@@ -1,4 +1,5 @@
 // Node 22+. Teste de aceitação com dados sintéticos. O token nunca é gravado.
+import { validarResposta } from './validacao/gateway.cjs';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
@@ -22,7 +23,7 @@ async function api(method, path, status, token, data) {
   console.log(r.status, method, path, ms === null ? '' : '(' + ms + ' ms no serviço)');
   save();
   assert.equal(r.status, status, method + ' ' + path + ' recebeu ' + r.status + ', esperado ' + status);
-  if (status === 401) assert.equal(ms, null, 'Uma requisição recusada não deve alcançar o serviço');
+  validarResposta(trace.chamadas.at(-1));
   if (status >= 400 || !body) return;
   return JSON.parse(body);
 }
