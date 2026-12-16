@@ -15,13 +15,19 @@ trap 'kill "$graf" 2>/dev/null || true' EXIT
 curl -fsS --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:3000/api/health
 curl -fsS --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/games > /dev/null
 # Inclui amostras antes e depois do evento para verificar a escala zero.
+amostra() {
+  date -u +%T
+  k get deploy notifications-function --no-headers
+}
+# Registra o estado de repouso antes de iniciar a compra.
+kubectl -n fcg wait --for=jsonpath='{.spec.replicas}'=0 deployment/notifications-function --timeout=120s
+amostra > "$out/replicas.txt"
 (
   for n in $(seq 1 35); do
-    date -u +%T
-    k get deploy notifications-function --no-headers
     sleep 4
+    amostra
   done
-) > "$out/replicas.txt" & scale=$!
+) >> "$out/replicas.txt" & scale=$!
 EVIDENCIA="$out/http.json" TRAFEGO=1 MANTER_AVALIACAO=1 node scripts/fase3.mjs > "$out/fluxo.txt" & flow=$!
 for i in $(seq 1 60); do
   if test -f "$out/http.json" && jq -e .fim "$out/http.json" >/dev/null; then break; fi
@@ -34,7 +40,6 @@ k exec deploy/catalog-redis -- sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; re
 node scripts/evidencias.cjs "$out"
 wait "$flow"
 wait "$scale"
-grep -q '1/1' "$out/replicas.txt"
-tail -n 8 "$out/replicas.txt" | grep -q '0/0'
+node scripts/validacao/escala.cjs "$out/replicas.txt"
 grep -q 'rating: 4' "$out/mongo.txt"
 grep -q 'review-summary:' "$out/redis.txt"
