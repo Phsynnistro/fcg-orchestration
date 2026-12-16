@@ -1,5 +1,6 @@
 // Verifica o painel provisionado e os logs da função pelo proxy do Grafana.
 const {chromium}=require('playwright-core');
+const {validarLogs, validarMetricas} = require('./validacao/observabilidade.cjs');
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
 const {setTimeout:wait}=require('node:timers/promises');
@@ -34,12 +35,9 @@ async function main() {
     save('cache',cache);
     const logs=await query('loki','/loki/api/v1/query_range','{app="notifications-function"} |~ "UserCreated|PaymentProcessed|simulado|'+session.email+'|'+session.pedido+'"');
     save('loki',logs);
-    const lines=logs.flatMap(s=>s.values).map(x=>x[1]).join('\n');
     console.log('Séries HTTP',counts.length,'Cache',cache.length,'Fluxos de log',logs.length);
-    for (const api of ['users-api','catalog-api']) assert.ok(counts.some(x=>x.metric.service===api),'Métricas de '+api);
-    assert.ok(lines.includes(session.email),'Notificação do comprador no Loki');
-    assert.ok(lines.includes('PaymentProcessed'),'Gatilho de pagamento no Loki');
-    assert.ok(cache.some(x=>x.metric.cache_result==='hit' && Number(x.value[1])>0),'Leitura efetiva no Redis');
+    validarLogs(session, logs);
+    validarMetricas(counts, cache);
   } finally {await browser.close()}
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1});
