@@ -54,17 +54,27 @@ spec:
             limits:
               cpu: 300m
               memory: 192Mi
+          # startupProbe: validado no Kind sob carga, o Alloy levou mais de 1 min para abrir a porta e a liveness
+          # (20 s de atraso) o reiniciava em loop. Até 5 min para subir; depois liveness em /-/healthy.
+          startupProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /-/ready
               port: http
             periodSeconds: 10
+            timeoutSeconds: 5
           livenessProbe:
             httpGet:
-              path: /-/ready
+              path: /-/healthy
               port: http
-            initialDelaySeconds: 20
             periodSeconds: 30
+            timeoutSeconds: 5
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

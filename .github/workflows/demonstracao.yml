@@ -1,0 +1,68 @@
+name: Demonstração da Fase 3
+on:
+  workflow_dispatch:
+  push:
+    branches: [entrega-fase3-fiap]
+    paths: ['.github/workflows/demonstracao.yml', 'scripts/fase3.mjs', 'scripts/evidencias.*', 'k8s/**', 'monitoring/**']
+permissions:
+  contents: read
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  integracao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: fcg-orchestration
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Obter as versões da entrega e criar o cluster
+        run: |
+          for service in users-api catalog-api payments-api notifications-function; do
+            git clone --depth 1 --branch entrega-fase3-fiap "https://github.com/Phsynnistro/fcg-$service.git"
+          done
+          mkdir evidencias
+          for d in fcg-*; do echo "$d $(git -C "$d" rev-parse HEAD)"; done | tee evidencias/revisoes.txt
+          kind create cluster --name fcg --config fcg-orchestration/cluster/kind-config.yaml --wait 120s
+          kubectl apply -f fcg-orchestration/k8s/00-namespace.yaml
+          for prefix in 10 11 12 13 14 15 16 20 30 40 60 61 62 63 70; do
+            for f in fcg-orchestration/k8s/$prefix-*.yaml; do
+              case "$f" in *-api-04-*|*-api-06-*) continue ;; esac
+              kubectl apply -f "$f"
+            done
+          done
+      - name: Compilar, carregar as imagens e aplicar os manifestos
+        working-directory: fcg-orchestration
+        run: bash scripts/k8s-deploy.sh
+      - name: Instalar KEDA, filas e função
+        working-directory: fcg-notifications-function
+        env:
+          TF_VAR_rabbitmq_password: fcg_dev_pwd
+        run: |
+          bash scripts/deploy-kind.sh
+          kubectl -n fcg wait scaledobject/notifications-function --for=condition=Ready --timeout=120s
+      - name: Testar a aplicação e coletar evidências
+        working-directory: fcg-orchestration
+        run: |
+          npm install --no-save --ignore-scripts playwright-core@1.56.1
+          bash scripts/evidencias.sh ../evidencias
+      - name: Diagnóstico do ambiente de teste
+        if: always()
+        run: |
+          kubectl -n fcg get deploy,pod,svc,scaledobject
+          kubectl -n fcg get events --sort-by=.lastTimestamp | tail -35
+          df -h /
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidencias-fcg
+          path: evidencias/
+          retention-days: 14

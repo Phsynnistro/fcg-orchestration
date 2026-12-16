@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Laboratório descartável. Usa somente a conta sintética criada pelo teste.
+set -euo pipefail
+out="${1:-evidencias}"
+mkdir -p "$out"
+k() { kubectl -n fcg "$@"; }
+[[ "$(kubectl config current-context)" == kind-fcg ]] || exit 2
+for d in grafana prometheus loki alloy catalog-mongo catalog-redis; do
+  k rollout status deployment/"$d" --timeout=180s
+done
+k get svc > "$out/services.txt"
+k get scaledobject > "$out/keda.txt"
+k port-forward svc/grafana 3000:3000 > /dev/null & graf=$!
+trap 'kill "$graf" 2>/dev/null || true' EXIT
+curl -fsS --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:3000/api/health
+curl -fsS --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/games > /dev/null
+# Inclui amostras antes e depois do evento para verificar a escala zero.
+(
+  for n in $(seq 1 35); do
+    date -u +%T
+    k get deploy notifications-function --no-headers
+    sleep 4
+  done
+) > "$out/replicas.txt" & scale=$!
+EVIDENCIA="$out/http.json" TRAFEGO=1 MANTER_AVALIACAO=1 node scripts/fase3.mjs > "$out/fluxo.txt" & flow=$!
+for i in $(seq 1 60); do
+  if test -f "$out/http.json" && jq -e .fim "$out/http.json" >/dev/null; then break; fi
+  if ! kill -0 "$flow" 2>/dev/null; then cat "$out/fluxo.txt"; wait "$flow"; fi
+  sleep 2
+done
+cat "$out/fluxo.txt"
+k exec deploy/catalog-mongo -- sh -c 'mongosh --quiet -u "$MONGO_APP_USERNAME" -p "$MONGO_APP_PASSWORD" --authenticationDatabase "$MONGO_APP_DATABASE" "$MONGO_APP_DATABASE" --eval "db.game_reviews.find({}, {_id:0, rating:1, tags:1, hoursPlayed:1, gameId:1}).limit(1).toArray()"' | tee "$out/mongo.txt"
+k exec deploy/catalog-redis -- sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli --scan --pattern "*review-summary*" | while read -r key; do echo "$key"; redis-cli ttl "$key"; done' | tee "$out/redis.txt"
+node scripts/evidencias.cjs "$out"
+wait "$flow"
+wait "$scale"
+grep -q '1/1' "$out/replicas.txt"
+tail -n 8 "$out/replicas.txt" | grep -q '0/0'
+grep -q 'rating: 4' "$out/mongo.txt"
+grep -q 'review-summary:' "$out/redis.txt"
