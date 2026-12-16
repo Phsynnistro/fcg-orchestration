@@ -34,6 +34,15 @@ jobs:
           repository: ${{ github.repository_owner }}/fcg-notifications-function
           path: fcg-notifications-function
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Testar os validadores e conferir o conjunto de referência
+        working-directory: fcg-orchestration
+        run: |
+          node --test scripts/validacao/*.test.cjs
+          node scripts/conferir.cjs
+
       - name: docker compose config (sintaxe e interpolação)
         working-directory: fcg-orchestration
         run: docker compose config --quiet

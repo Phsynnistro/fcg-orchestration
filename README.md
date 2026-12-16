@@ -133,6 +133,21 @@ Com as filas vazias, o KEDA espera 60 segundos antes de solicitar escala zero. O
 
 ## 5. Testes e manutenção
 
+### Conferir a compra sem subir o ambiente
+
+Na raiz deste repositório, com Node.js 22 ou superior, rode os dois comandos a seguir. Eles usam somente módulos nativos.
+
+```bash
+node scripts/conferir.cjs
+node --test "scripts/validacao/*.test.cjs"
+```
+
+O primeiro lê os [registros da execução de referência](docs/evidencias/). Ele confere a entrada pelo Kong, a sequência da compra, a escala da função, o pedido nos logs, a edição da nota, a chave de cache e as métricas. O segundo testa os validadores com exemplos corretos e falhas intencionais.
+
+Para conferir outra execução, extraia o artefato `evidencias-fcg` do GitHub Actions e passe a pasta que contém `http.json` como argumento de `node scripts/conferir.cjs`. Uma inconsistência encerra o comando com código 1. A conferência local verifica os arquivos salvos. O fluxo de integração cria um cluster e produz dados novos.
+
+### Testes dos serviços e sincronização
+
 ```bash
 for repo in users-api catalog-api payments-api notifications-function; do
   (cd "../fcg-$repo" && dotnet test -c Release) || exit 1
